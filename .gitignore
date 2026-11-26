@@ -26,6 +26,7 @@ storage/rust-libs/*.so
 
 # OGameX Modern (TypeScript/React/Fastify) build & runtime artifacts
 modern/node_modules/
+modern/**/node_modules/
 modern/**/dist/
 modern/data/
 modern/backups/
