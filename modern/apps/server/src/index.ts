@@ -246,7 +246,7 @@ fastify.get('/api/state', async (req) => {
       .prepare('SELECT * FROM build_queue WHERE planet_id = ? ORDER BY started_at ASC')
       .all(p.id);
     const unitQueue = db
-      .prepare('SELECT * FROM unit_queue WHERE planet_id = ? ORDER BY id ASC')
+      .prepare('SELECT * FROM unit_queue WHERE planet_id = ? ORDER BY next_unit_at ASC, id ASC')
       .all(p.id);
     const usedFields = Object.entries(buildings).reduce((sum, [id, lvl]) => {
       const def = GAME_OBJECTS_BY_ID[id];
@@ -783,11 +783,79 @@ fastify.post('/api/planets/:id/units', async (req, reply) => {
     planet.deuterium - cost.deuterium,
     planetId,
   );
+
+  // Chain sequentially after the last existing batch of the same category (ship vs defense)
+  const existingUnits = db
+    .prepare('SELECT object_id, remaining, unit_duration_ms, next_unit_at FROM unit_queue WHERE planet_id = ? ORDER BY next_unit_at ASC, id ASC')
+    .all(planetId) as { object_id: string; remaining: number; unit_duration_ms: number; next_unit_at: number }[];
+  const sameCat = existingUnits.filter((u) => GAME_OBJECTS_BY_ID[u.object_id]?.category === def.category);
+  let startBase = now;
+  if (sameCat.length > 0) {
+    const last = sameCat[sameCat.length - 1];
+    const lastEnd = last.next_unit_at + Math.max(0, last.remaining - 1) * last.unit_duration_ms;
+    startBase = Math.max(now, lastEnd);
+  }
+
   db.prepare(
     `INSERT INTO unit_queue (planet_id, user_id, object_id, quantity, remaining, unit_duration_ms, next_unit_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(planetId, user.id, objectId, qty, qty, unitDurMs, now + unitDurMs);
+  ).run(planetId, user.id, objectId, qty, qty, unitDurMs, startBase + unitDurMs);
 
+  return { ok: true };
+});
+
+fastify.post('/api/planets/:id/units/reorder', async (req, reply) => {
+  const user = requireUser(req);
+  const planetId = Number((req.params as { id: string }).id);
+  const { queueId, direction } = req.body as { queueId: number; direction: 'up' | 'down' };
+
+  const planet = db
+    .prepare('SELECT id FROM planets WHERE id = ? AND user_id = ?')
+    .get(planetId, user.id);
+  if (!planet) return reply.code(404).send({ error: 'Planet not found.' });
+
+  const allRows = db
+    .prepare('SELECT * FROM unit_queue WHERE planet_id = ? AND user_id = ? ORDER BY next_unit_at ASC, id ASC')
+    .all(planetId, user.id) as {
+      id: number;
+      object_id: string;
+      remaining: number;
+      unit_duration_ms: number;
+      next_unit_at: number;
+    }[];
+
+  const targetRow = allRows.find((r) => r.id === Number(queueId));
+  if (!targetRow) return reply.code(404).send({ error: 'Queue item not found.' });
+  const targetCat = GAME_OBJECTS_BY_ID[targetRow.object_id]?.category;
+  const catQueue = allRows.filter((r) => GAME_OBJECTS_BY_ID[r.object_id]?.category === targetCat);
+
+  const idx = catQueue.findIndex((r) => r.id === targetRow.id);
+  if (idx <= 0) {
+    return reply.code(400).send({ error: 'Only pending queued batches (#2+) can be reordered.' });
+  }
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 1 || swapIdx >= catQueue.length) {
+    return reply.code(400).send({ error: 'Cannot move further in that direction.' });
+  }
+
+  const reordered = [...catQueue];
+  [reordered[idx], reordered[swapIdx]] = [reordered[swapIdx], reordered[idx]];
+
+  // Re-chain next_unit_at sequentially starting after active slot #1 finishes
+  const now = Date.now();
+  let cursor = Math.max(
+    now,
+    reordered[0].next_unit_at + Math.max(0, reordered[0].remaining - 1) * reordered[0].unit_duration_ms,
+  );
+  const updateTiming = db.prepare('UPDATE unit_queue SET next_unit_at = ? WHERE id = ?');
+  for (let i = 1; i < reordered.length; i++) {
+    const item = reordered[i];
+    const nextUnitAt = cursor + item.unit_duration_ms;
+    updateTiming.run(nextUnitAt, item.id);
+    cursor = nextUnitAt + Math.max(0, item.remaining - 1) * item.unit_duration_ms;
+  }
+
+  notifyUser(user.id, 'state:update');
   return { ok: true };
 });
 

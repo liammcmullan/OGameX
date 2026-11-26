@@ -1400,6 +1400,18 @@ export function UnitBuildView({
     }
   }
 
+  async function reorderUnitQueue(queueId: number, direction: 'up' | 'down') {
+    try {
+      await apiFetch(`/api/planets/${planet.id}/units/reorder`, {
+        method: 'POST',
+        body: { queueId, direction },
+      });
+      refreshState();
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    }
+  }
+
   return (
     <div className="space-y-4">
       {category === 'defense' && <MissileLaunchCard planet={planet} />}
@@ -1409,14 +1421,17 @@ export function UnitBuildView({
             Active Production Queue ({activeQueue.length})
           </div>
           <div className="space-y-2">
-            {activeQueue.map((u) => {
+            {activeQueue.map((u, idx) => {
               const remSec = Math.max(0, (u.next_unit_at - now) / 1000);
               return (
                 <div
                   key={u.id}
-                  className="flex items-center justify-between rounded-xl bg-slate-950/75 px-3 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/75 px-3 py-2 text-xs"
                 >
                   <div className="flex items-center gap-2.5">
+                    <span className="font-mono text-[10px] text-indigo-400">
+                      {idx === 0 ? 'Active' : `#${idx + 1}`}
+                    </span>
                     <img
                       src={`/assets/objects/${u.object_id}.webp`}
                       alt={u.object_id}
@@ -1426,10 +1441,36 @@ export function UnitBuildView({
                       {GAME_OBJECTS_BY_ID[u.object_id]?.name} ×{u.remaining} remaining
                     </span>
                   </div>
-                  <span className="flex items-center gap-1.5 font-mono font-bold text-amber-300 tabular-nums">
-                    <Clock className="h-3.5 w-3.5" />
-                    Next unit: {remSec <= 0 ? 'Done' : fmtDuration(remSec)}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="mr-1 flex items-center gap-1.5 font-mono font-bold text-amber-300 tabular-nums">
+                      <Clock className="h-3.5 w-3.5" />
+                      {idx === 0
+                        ? `Next unit: ${remSec <= 0 ? 'Done' : fmtDuration(remSec)}`
+                        : `Starts in: ${fmtDuration(Math.max(0, (u.next_unit_at - u.unit_duration_ms - now) / 1000))}`}
+                    </span>
+                    {idx >= 1 && activeQueue.length > 2 && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={idx === 1}
+                          onClick={() => reorderUnitQueue(u.id, 'up')}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300 disabled:opacity-30"
+                          title="Move earlier in queue"
+                        >
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === activeQueue.length - 1}
+                          onClick={() => reorderUnitQueue(u.id, 'down')}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300 disabled:opacity-30"
+                          title="Move later in queue"
+                        >
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               );
             })}
