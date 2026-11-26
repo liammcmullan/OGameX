@@ -1,0 +1,508 @@
+import { useEffect, useState } from 'react';
+import { GAME_OBJECTS_BY_ID, type UnitCounts } from '@ogamex/game-core';
+import {
+  Award,
+  CheckCircle2,
+  Clock,
+  Crosshair,
+  Flame,
+  Gem,
+  Medal,
+  Recycle,
+  Skull,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
+import { apiFetch } from '../api';
+import {
+  useGameStore,
+  type GalacticEventData,
+  type GameStateData,
+  type PlanetData,
+} from '../store';
+import { fmtDuration, fmtNum } from './format';
+
+const COMBAT_SHIP_IDS = [
+  'light_fighter',
+  'heavy_fighter',
+  'cruiser',
+  'battleship',
+  'battlecruiser',
+  'bomber',
+  'destroyer',
+  'deathstar',
+];
+
+export function GalacticEventsView({
+  planet,
+  now,
+}: {
+  state: GameStateData;
+  planet: PlanetData;
+  now: number;
+}) {
+  const { setFleetPrefill, setActiveTab, pushToast, refreshState } = useGameStore();
+  const [events, setEvents] = useState<GalacticEventData[]>([]);
+  const [selectedShips, setSelectedShips] = useState<UnitCounts>({});
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  async function loadEvents() {
+    try {
+      const list = await apiFetch<GalacticEventData[]>('/api/events');
+      setEvents(list);
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    loadEvents();
+  }, []);
+
+  const activeEvents = events.filter((e) => e.status === 'active' && e.expiresAt > now);
+  const pastEvents = events.filter((e) => e.status !== 'active' || e.expiresAt <= now);
+
+  function selectAllCombat() {
+    const next: UnitCounts = {};
+    for (const id of COMBAT_SHIP_IDS) {
+      if ((planet.ships[id] ?? 0) > 0) next[id] = planet.ships[id];
+    }
+    setSelectedShips(next);
+  }
+
+  async function engageBoss(eventId: number) {
+    setBusyId(eventId);
+    try {
+      const res = await apiFetch<{ won: boolean; summary: string }>(`/api/events/${eventId}/engage`, {
+        method: 'POST',
+        body: { planetId: planet.id, ships: selectedShips },
+      });
+      pushToast(res.summary, res.won ? 'success' : 'info');
+      setSelectedShips({});
+      await Promise.all([refreshState(), loadEvents()]);
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-slate-900/90 via-slate-900/80 to-amber-950/30 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-white">
+              <Flame className="h-5 w-5 text-amber-400" /> Dynamic Galactic Events
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Timed sector anomalies, Asteroid Gold Rushes, Solar Flares, and Pirate Dreadnought raids.
+              Events spawn automatically across the universe and broadcast to Galactic News.
+            </p>
+          </div>
+          <span className="rounded-full bg-amber-500/15 px-3 py-1 font-mono text-xs text-amber-200 ring-1 ring-amber-500/30">
+            {activeEvents.length} Active Now
+          </span>
+        </div>
+      </div>
+
+      {activeEvents.length === 0 ? (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 text-center text-xs text-slate-400">
+          Deep-space sensors are scanning the sector. A new Galactic Event will materialize shortly.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {activeEvents.map((ev) => {
+            const remSec = Math.max(0, Math.floor((ev.expiresAt - now) / 1000));
+            const isBoss = ev.eventType === 'pirate_boss';
+            const isGold = ev.eventType === 'gold_rush';
+            const isFlare = ev.eventType === 'solar_flare';
+
+            return (
+              <div
+                key={ev.id}
+                className={`rounded-2xl border p-5 ${
+                  isBoss
+                    ? 'border-rose-500/40 bg-rose-950/20'
+                    : isGold
+                      ? 'border-amber-500/40 bg-amber-950/20'
+                      : 'border-cyan-500/40 bg-cyan-950/20'
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      {isBoss && <Skull className="h-5 w-5 text-rose-400" />}
+                      {isGold && <Gem className="h-5 w-5 text-amber-400" />}
+                      {isFlare && <Sun className="h-5 w-5 text-cyan-300" />}
+                      <h3 className="text-sm font-bold text-white">{ev.title}</h3>
+                      {!isFlare && (
+                        <span className="rounded bg-slate-950/80 px-2 py-0.5 font-mono text-[11px] text-cyan-300">
+                          [{ev.galaxy}:{ev.system}:{ev.position}]
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-300">{ev.description}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 rounded-xl bg-slate-950/70 px-3 py-1.5 font-mono text-xs text-amber-300">
+                    <Clock className="h-3.5 w-3.5" /> {fmtDuration(remSec)} left
+                  </div>
+                </div>
+
+                {isGold && (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/20 bg-slate-950/60 p-3 text-xs">
+                    <div className="text-amber-200">
+                      Floating Debris: <strong>{fmtNum(ev.rewardMetal)} M</strong> /{' '}
+                      <strong>{fmtNum(ev.rewardCrystal)} C</strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFleetPrefill({
+                          target: { galaxy: ev.galaxy, system: ev.system, position: ev.position },
+                          missionType: 'recycle',
+                        });
+                        setActiveTab('fleet');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-3.5 py-1.5 font-semibold text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-500/30"
+                    >
+                      <Recycle className="h-3.5 w-3.5" /> Dispatch Recyclers
+                    </button>
+                  </div>
+                )}
+
+                {isFlare && (
+                  <div className="mt-4 rounded-xl border border-cyan-500/20 bg-slate-950/60 p-3 text-xs text-cyan-200">
+                    ⚡ Active Universe Buff: <strong>+35% Economy Production</strong> automatically
+                    applied to all Metal Mines, Crystal Mines, and Deuterium Synthesizers!
+                  </div>
+                )}
+
+                {isBoss && (
+                  <div className="mt-4 space-y-3 rounded-xl border border-rose-500/25 bg-slate-950/70 p-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-rose-300">
+                          Remaining Pirate Armada
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-2">
+                          {Object.entries(ev.bossShips)
+                            .filter(([, cnt]) => cnt > 0)
+                            .map(([id, cnt]) => (
+                              <span
+                                key={id}
+                                className="rounded-lg bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] text-rose-200"
+                              >
+                                {GAME_OBJECTS_BY_ID[id]?.name ?? id}: {cnt}
+                              </span>
+                            ))}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[11px] text-slate-400">Victory Bounty</div>
+                        <div className="font-mono font-semibold text-indigo-300">
+                          +{fmtNum(ev.rewardDm)} DM &bull; {fmtNum(ev.rewardMetal)}M / {fmtNum(ev.rewardCrystal)}C
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-slate-800 pt-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-slate-300">
+                          Launch Strike Fleet from <strong className="text-cyan-300">{planet.name}</strong>:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={selectAllCombat}
+                          className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-slate-700"
+                        >
+                          Select All Combat Ships
+                        </button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                        {COMBAT_SHIP_IDS.map((id) => {
+                          const avail = planet.ships[id] ?? 0;
+                          if (avail <= 0) return null;
+                          return (
+                            <label
+                              key={id}
+                              className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1.5"
+                            >
+                              <span className="truncate text-[11px] text-slate-300">
+                                {GAME_OBJECTS_BY_ID[id]?.name ?? id}{' '}
+                                <span className="text-slate-500">({avail})</span>
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={avail}
+                                value={selectedShips[id] ?? 0}
+                                onChange={(e) =>
+                                  setSelectedShips((prev) => ({
+                                    ...prev,
+                                    [id]: Math.max(0, Math.min(avail, Number(e.target.value) || 0)),
+                                  }))
+                                }
+                                className="w-16 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-right font-mono text-xs text-white"
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {COMBAT_SHIP_IDS.every((id) => (planet.ships[id] ?? 0) <= 0) && (
+                        <p className="text-[11px] text-slate-500">
+                          No combat ships stationed on {planet.name}. Build fighters or cruisers in the Shipyard!
+                        </p>
+                      )}
+                      <div className="mt-3 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={busyId === ev.id}
+                          onClick={() => engageBoss(ev.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                        >
+                          <Crosshair className="h-4 w-4" />
+                          {busyId === ev.id ? 'Engaging...' : 'Engage Pirate Boss'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {pastEvents.length > 0 && (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Recent Sector Event Log
+          </h3>
+          <div className="space-y-2 text-xs">
+            {pastEvents.slice(0, 8).map((ev) => (
+              <div
+                key={ev.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2"
+              >
+                <div className="text-slate-300">{ev.title}</div>
+                <div className="flex items-center gap-2 text-[11px]">
+                  {ev.winnerUsername && (
+                    <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+                      Won by {ev.winnerUsername}
+                    </span>
+                  )}
+                  <span className="text-slate-500 uppercase">{ev.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface DirectiveItem {
+  id: string;
+  name: string;
+  description: string;
+  category: 'economy' | 'military' | 'exploration' | 'command';
+  target: number;
+  progress: number;
+  completed: boolean;
+  claimed: boolean;
+  rewardDm: number;
+  titleReward: string;
+}
+
+export function DirectivesView() {
+  const { pushToast, refreshState } = useGameStore();
+  const [directives, setDirectives] = useState<DirectiveItem[]>([]);
+  const [activeTitle, setActiveTitle] = useState('');
+  const [unlockedTitles, setUnlockedTitles] = useState<string[]>([]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function loadDirectives() {
+    try {
+      const res = await apiFetch<{
+        activeTitle: string;
+        unlockedTitles: string[];
+        directives: DirectiveItem[];
+      }>('/api/directives');
+      setDirectives(res.directives);
+      setActiveTitle(res.activeTitle);
+      setUnlockedTitles(res.unlockedTitles);
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    loadDirectives();
+  }, []);
+
+  async function claim(id: string) {
+    setBusyId(id);
+    try {
+      const res = await apiFetch<{ rewardDm: number; titleReward: string }>(
+        `/api/directives/${id}/claim`,
+        { method: 'POST' },
+      );
+      pushToast(
+        `Claimed +${fmtNum(res.rewardDm)} DM & unlocked title "${res.titleReward}"!`,
+        'success',
+      );
+      await Promise.all([loadDirectives(), refreshState()]);
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function equipTitle(title: string) {
+    try {
+      await apiFetch('/api/profile/title', { method: 'POST', body: { title } });
+      setActiveTitle(title);
+      pushToast(title ? `Equipped title "${title}"!` : 'Cleared active title.', 'success');
+      refreshState();
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    }
+  }
+
+  const claimedCount = directives.filter((d) => d.claimed).length;
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-slate-900/90 via-slate-900/80 to-indigo-950/35 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-white">
+              <Medal className="h-5 w-5 text-indigo-300" /> Imperial Directives &amp; Commander Titles
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Complete strategic milestones to earn Dark Matter bounties and unlock prestigious Commander Titles.
+            </p>
+          </div>
+          <div className="rounded-xl border border-indigo-500/30 bg-slate-950/70 px-3.5 py-2 text-xs">
+            <div className="text-[10px] uppercase text-slate-400">Completed Directives</div>
+            <div className="font-mono text-sm font-bold text-indigo-300">
+              {claimedCount} / {directives.length}
+            </div>
+          </div>
+        </div>
+
+        {/* Title Selector */}
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3 text-xs">
+          <span className="flex items-center gap-1.5 text-slate-400">
+            <Award className="h-4 w-4 text-amber-300" /> Active Title:
+          </span>
+          <button
+            type="button"
+            onClick={() => equipTitle('')}
+            className={`rounded-lg px-2.5 py-1 text-[11px] ${
+              activeTitle === ''
+                ? 'bg-cyan-500/20 font-semibold text-cyan-200 ring-1 ring-cyan-500/40'
+                : 'bg-slate-800 text-slate-400 hover:text-white'
+            }`}
+          >
+            None
+          </button>
+          {unlockedTitles.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => equipTitle(t)}
+              className={`rounded-lg px-2.5 py-1 text-[11px] ${
+                activeTitle === t
+                  ? 'bg-amber-500/20 font-semibold text-amber-200 ring-1 ring-amber-500/40'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+          {unlockedTitles.length === 0 && (
+            <span className="text-[11px] text-slate-500">
+              Claim any directive below to unlock your first title.
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {directives.map((d) => {
+          const pct = Math.min(100, Math.round((d.progress / Math.max(1, d.target)) * 100));
+          return (
+            <div
+              key={d.id}
+              className={`rounded-2xl border p-4 ${
+                d.claimed
+                  ? 'border-emerald-500/30 bg-emerald-950/15'
+                  : d.completed
+                    ? 'border-amber-500/40 bg-amber-950/20'
+                    : 'border-slate-800 bg-slate-900/75'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase text-slate-400">
+                      {d.category}
+                    </span>
+                    <h3 className="text-sm font-semibold text-white">{d.name}</h3>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">{d.description}</p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 px-2 py-0.5 font-mono text-[11px] text-indigo-200">
+                    <Sparkles className="h-3 w-3" /> +{fmtNum(d.rewardDm)} DM
+                  </div>
+                  <div className="mt-1 text-[10px] text-amber-300">Title: {d.titleReward}</div>
+                </div>
+              </div>
+
+              <div className="mt-3">
+                <div className="mb-1 flex justify-between font-mono text-[11px] text-slate-400">
+                  <span>
+                    Progress: {fmtNum(Math.min(d.progress, d.target))} / {fmtNum(d.target)}
+                  </span>
+                  <span>{pct}%</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-all ${
+                      d.claimed ? 'bg-emerald-400' : d.completed ? 'bg-amber-400' : 'bg-cyan-400'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-3 flex justify-end">
+                {d.claimed ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4" /> Claimed
+                  </span>
+                ) : d.completed ? (
+                  <button
+                    type="button"
+                    disabled={busyId === d.id}
+                    onClick={() => claim(d.id)}
+                    className="rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {busyId === d.id ? 'Claiming...' : 'Claim Reward'}
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-slate-500">In Progress</span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

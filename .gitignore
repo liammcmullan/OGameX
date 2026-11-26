@@ -19,3 +19,13 @@ yarn-error.log
 rust/*/target
 # Compiled rust apps (rust modules are recompiled during container start)
 storage/rust-libs/*.so
+
+# macOS / SMB metadata
+._*
+.DS_Store
+
+# OGameX Modern (TypeScript/React/Fastify) build & runtime artifacts
+modern/node_modules/
+modern/**/dist/
+modern/data/
+modern/backups/

@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: #020617;
+  min-height: 100vh;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+dialog::backdrop {
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.starfield-bg {
+  background-image:
+    radial-gradient(1px 1px at 12% 24%, rgba(255, 255, 255, 0.75), transparent),
+    radial-gradient(1.5px 1.5px at 34% 68%, rgba(103, 232, 249, 0.65), transparent),
+    radial-gradient(1px 1px at 56% 18%, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(1.5px 1.5px at 78% 42%, rgba(165, 180, 252, 0.7), transparent),
+    radial-gradient(1px 1px at 90% 76%, rgba(255, 255, 255, 0.55), transparent),
+    radial-gradient(1px 1px at 22% 84%, rgba(255, 255, 255, 0.5), transparent),
+    radial-gradient(1px 1px at 66% 80%, rgba(103, 232, 249, 0.5), transparent);
+}
+
+@keyframes orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-orbit-slow {
+  animation: orbit-spin 28s linear infinite;
+}
+
+.animate-orbit-reverse {
+  animation: orbit-spin 42s linear infinite reverse;
+}
