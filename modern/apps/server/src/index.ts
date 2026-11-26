@@ -150,7 +150,7 @@ fastify.get('/api/health', async () => {
   const fleetsCount = (db.prepare('SELECT COUNT(*) as c FROM fleet_missions').get() as { c: number }).c;
   return {
     ok: true,
-    version: '1.0.0',
+    version: '1.1.0',
     uptimeSeconds: Math.floor(process.uptime()),
     usersCount,
     planetsCount,
@@ -689,17 +689,51 @@ fastify.post('/api/planets/:id/research', async (req, reply) => {
 
   const targetLevel = (techs[objectId] ?? 0) + 1;
   const cost = getUpgradeCost(objectId, targetLevel);
-  if (planet.metal < cost.metal || planet.crystal < cost.crystal || planet.deuterium < cost.deuterium) {
+  const energyReq = getEnergyRequirement(objectId, targetLevel);
+  const settings = getUniverseSettings();
+  const charClass = (user.character_class ?? 'none') as CharacterClassId;
+
+  if (energyReq > 0) {
+    const pShips: UnitCounts = JSON.parse(planet.ships_json);
+    const pPct = planet.production_pct_json ? JSON.parse(planet.production_pct_json) : undefined;
+    const prod = calculateProduction(
+      buildings,
+      techs,
+      pShips.solar_satellite ?? 0,
+      planet.temp_max,
+      settings.economySpeed,
+      pPct,
+      charClass,
+      pShips.crawler ?? 0,
+    );
+    if (prod.energyProduced < energyReq) {
+      return reply.code(400).send({
+        error: `Requires ${energyReq.toLocaleString()} planetary Energy produced (currently ${prod.energyProduced.toLocaleString()}).`,
+      });
+    }
+  } else if (
+    planet.metal < cost.metal ||
+    planet.crystal < cost.crystal ||
+    planet.deuterium < cost.deuterium
+  ) {
     return reply.code(400).send({ error: 'Insufficient resources.' });
   }
 
-  const settings = getUniverseSettings();
-  const durSec = getResearchDurationSeconds(
-    cost,
-    buildings.research_lab ?? 1,
-    settings.researchSpeed,
-    (user.character_class ?? 'none') as CharacterClassId,
+  // Intergalactic Research Network: pool top (IRN + 1) colony research labs
+  const allUserPlanets = db
+    .prepare('SELECT buildings_json FROM planets WHERE user_id = ?')
+    .all(user.id) as { buildings_json: string }[];
+  const labLevels = allUserPlanets.map(
+    (p) => (JSON.parse(p.buildings_json) as BuildingLevels).research_lab ?? 0,
   );
+  const effectiveLab = Math.max(
+    buildings.research_lab ?? 1,
+    getEffectiveResearchLabLevel(labLevels, techs.intergalactic_research_network ?? 0),
+  );
+  const durSec =
+    energyReq > 0
+      ? 1
+      : getResearchDurationSeconds(cost, effectiveLab, settings.researchSpeed, charClass);
 
   db.prepare('UPDATE planets SET metal = ?, crystal = ?, deuterium = ? WHERE id = ?').run(
     planet.metal - cost.metal,

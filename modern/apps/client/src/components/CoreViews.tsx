@@ -5,6 +5,8 @@ import {
   calculateProduction,
   checkRequirements,
   getBuildingDurationSeconds,
+  getEffectiveResearchLabLevel,
+  getEnergyRequirement,
   getObjectsByCategory,
   getResearchDurationSeconds,
   getUnitBatchCost,
@@ -1265,21 +1267,34 @@ export function UpgradeGridView({
           ? 0
           : planet.buildQueue.filter((q) => q.object_id === obj.id).length;
         const cost = getUpgradeCost(obj.id, nextLevel);
+        const energyReq = getEnergyRequirement(obj.id, nextLevel);
         const req = checkRequirements(
           obj.id,
           isResearch ? planet.buildings : projectedBuildings,
           state.user.techs,
         );
         const canAfford =
-          liveResources.metal >= cost.metal &&
-          liveResources.crystal >= cost.crystal &&
-          liveResources.deuterium >= cost.deuterium;
+          energyReq > 0
+            ? planet.production.energyProduced >= energyReq
+            : liveResources.metal >= cost.metal &&
+              liveResources.crystal >= cost.crystal &&
+              liveResources.deuterium >= cost.deuterium;
+        const effectiveLab = Math.max(
+          planet.buildings.research_lab ?? 1,
+          getEffectiveResearchLabLevel(
+            state.planets.map((p) => p.buildings.research_lab ?? 0),
+            state.user.techs.intergalactic_research_network ?? 0,
+          ),
+        );
         const duration = isResearch
-          ? getResearchDurationSeconds(
-              cost,
-              planet.buildings.research_lab ?? 1,
-              state.settings.researchSpeed,
-            )
+          ? energyReq > 0
+            ? 1
+            : getResearchDurationSeconds(
+                cost,
+                effectiveLab,
+                state.settings.researchSpeed,
+                state.user.characterClass,
+              )
           : getBuildingDurationSeconds(
               cost,
               projectedBuildings.robot_factory ?? 0,
@@ -1303,6 +1318,13 @@ export function UpgradeGridView({
                     src={`/assets/objects/${obj.id}.webp`}
                     alt={obj.name}
                     loading="lazy"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fallback) {
+                        img.dataset.fallback = '1';
+                        img.src = `/assets/objects/${obj.id}.svg`;
+                      }
+                    }}
                     className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                   />
                   <span className="absolute right-1 bottom-1 rounded bg-slate-950/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-300 ring-1 ring-cyan-500/40">
@@ -1335,44 +1357,63 @@ export function UpgradeGridView({
                 </div>
               )}
 
-              <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-950/70 p-2.5 text-xs">
-                <div>
-                  <div className="text-[10px] text-slate-500">Metal</div>
-                  <div
-                    className={`font-mono ${
-                      liveResources.metal >= cost.metal ? 'text-slate-200' : 'text-rose-400'
-                    }`}
-                  >
-                    {fmtNum(cost.metal)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-slate-500">Crystal</div>
-                  <div
-                    className={`font-mono ${
-                      liveResources.crystal >= cost.crystal ? 'text-cyan-200' : 'text-rose-400'
-                    }`}
-                  >
-                    {fmtNum(cost.crystal)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-slate-500">Deut</div>
-                  <div
-                    className={`font-mono ${
-                      liveResources.deuterium >= cost.deuterium
-                        ? 'text-emerald-200'
+              {energyReq > 0 ? (
+                <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-950/70 p-2.5 text-xs">
+                  <span className="flex items-center gap-1.5 text-amber-300">
+                    <Zap className="h-3.5 w-3.5" /> Energy Required
+                  </span>
+                  <span
+                    className={`font-mono font-semibold ${
+                      planet.production.energyProduced >= energyReq
+                        ? 'text-emerald-300'
                         : 'text-rose-400'
                     }`}
                   >
-                    {fmtNum(cost.deuterium)}
-                  </div>
+                    {fmtNum(planet.production.energyProduced)} / {fmtNum(energyReq)}
+                  </span>
                 </div>
-              </div>
-              {req.met && !canAfford && (
-                <AffordabilityClockBadge
-                  eta={getAffordabilityEta(cost, liveResources, planet.production)}
-                />
+              ) : (
+                <>
+                  <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-950/70 p-2.5 text-xs">
+                    <div>
+                      <div className="text-[10px] text-slate-500">Metal</div>
+                      <div
+                        className={`font-mono ${
+                          liveResources.metal >= cost.metal ? 'text-slate-200' : 'text-rose-400'
+                        }`}
+                      >
+                        {fmtNum(cost.metal)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-500">Crystal</div>
+                      <div
+                        className={`font-mono ${
+                          liveResources.crystal >= cost.crystal ? 'text-cyan-200' : 'text-rose-400'
+                        }`}
+                      >
+                        {fmtNum(cost.crystal)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-500">Deut</div>
+                      <div
+                        className={`font-mono ${
+                          liveResources.deuterium >= cost.deuterium
+                            ? 'text-emerald-200'
+                            : 'text-rose-400'
+                        }`}
+                      >
+                        {fmtNum(cost.deuterium)}
+                      </div>
+                    </div>
+                  </div>
+                  {req.met && !canAfford && (
+                    <AffordabilityClockBadge
+                      eta={getAffordabilityEta(cost, liveResources, planet.production)}
+                    />
+                  )}
+                </>
               )}
             </div>
 
@@ -1578,6 +1619,7 @@ export function UnitBuildView({
           category === 'ship' ? (planet.ships[obj.id] ?? 0) : (planet.defenses[obj.id] ?? 0);
         const qty = Math.max(1, quantities[obj.id] ?? 1);
         const cost = getUnitBatchCost(obj.id, qty);
+        const energyReq = 0;
         const req = checkRequirements(obj.id, planet.buildings, state.user.techs);
         const canAfford =
           liveResources.metal >= cost.metal &&
@@ -1603,6 +1645,13 @@ export function UnitBuildView({
                     src={`/assets/objects/${obj.id}.webp`}
                     alt={obj.name}
                     loading="lazy"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fallback) {
+                        img.dataset.fallback = '1';
+                        img.src = `/assets/objects/${obj.id}.svg`;
+                      }
+                    }}
                     className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                   />
                   <span className="absolute right-1 bottom-1 rounded bg-slate-950/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-300 ring-1 ring-indigo-500/40">
@@ -1634,44 +1683,63 @@ export function UnitBuildView({
                 </div>
               )}
 
-              <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-950/70 p-2.5 text-xs">
-                <div>
-                  <div className="text-[10px] text-slate-500">Metal</div>
-                  <div
-                    className={`font-mono ${
-                      liveResources.metal >= cost.metal ? 'text-slate-200' : 'text-rose-400'
-                    }`}
-                  >
-                    {fmtNum(cost.metal)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-slate-500">Crystal</div>
-                  <div
-                    className={`font-mono ${
-                      liveResources.crystal >= cost.crystal ? 'text-cyan-200' : 'text-rose-400'
-                    }`}
-                  >
-                    {fmtNum(cost.crystal)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-slate-500">Deut</div>
-                  <div
-                    className={`font-mono ${
-                      liveResources.deuterium >= cost.deuterium
-                        ? 'text-emerald-200'
+              {energyReq > 0 ? (
+                <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-950/70 p-2.5 text-xs">
+                  <span className="flex items-center gap-1.5 text-amber-300">
+                    <Zap className="h-3.5 w-3.5" /> Energy Required
+                  </span>
+                  <span
+                    className={`font-mono font-semibold ${
+                      planet.production.energyProduced >= energyReq
+                        ? 'text-emerald-300'
                         : 'text-rose-400'
                     }`}
                   >
-                    {fmtNum(cost.deuterium)}
-                  </div>
+                    {fmtNum(planet.production.energyProduced)} / {fmtNum(energyReq)}
+                  </span>
                 </div>
-              </div>
-              {req.met && !canAfford && (
-                <AffordabilityClockBadge
-                  eta={getAffordabilityEta(cost, liveResources, planet.production)}
-                />
+              ) : (
+                <>
+                  <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-950/70 p-2.5 text-xs">
+                    <div>
+                      <div className="text-[10px] text-slate-500">Metal</div>
+                      <div
+                        className={`font-mono ${
+                          liveResources.metal >= cost.metal ? 'text-slate-200' : 'text-rose-400'
+                        }`}
+                      >
+                        {fmtNum(cost.metal)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-500">Crystal</div>
+                      <div
+                        className={`font-mono ${
+                          liveResources.crystal >= cost.crystal ? 'text-cyan-200' : 'text-rose-400'
+                        }`}
+                      >
+                        {fmtNum(cost.crystal)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-500">Deut</div>
+                      <div
+                        className={`font-mono ${
+                          liveResources.deuterium >= cost.deuterium
+                            ? 'text-emerald-200'
+                            : 'text-rose-400'
+                        }`}
+                      >
+                        {fmtNum(cost.deuterium)}
+                      </div>
+                    </div>
+                  </div>
+                  {req.met && !canAfford && (
+                    <AffordabilityClockBadge
+                      eta={getAffordabilityEta(cost, liveResources, planet.production)}
+                    />
+                  )}
+                </>
               )}
             </div>
 

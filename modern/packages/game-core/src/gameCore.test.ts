@@ -101,8 +101,8 @@ describe('@ogamex/game-core formulas', () => {
     expect(getEnergyRequirement('graviton_technology', 1)).toBe(300000);
     expect(getEnergyRequirement('graviton_technology', 2)).toBe(900000);
 
-    const noCrawl = calculateProduction({ metal_mine: 10, solar_plant: 15 }, {}, 0, 50, 10, undefined, 'collector', 0);
-    const withCrawl = calculateProduction({ metal_mine: 10, solar_plant: 15 }, {}, 0, 50, 10, undefined, 'collector', 50);
+    const noCrawl = calculateProduction({ metal_mine: 10, solar_plant: 25 }, {}, 0, 50, 10, undefined, 'collector', 0);
+    const withCrawl = calculateProduction({ metal_mine: 10, solar_plant: 25 }, {}, 0, 50, 10, undefined, 'collector', 50);
     expect(withCrawl.metalPerHour).toBeGreaterThan(noCrawl.metalPerHour);
 
     const baseFlight = calculateFleetFlight(

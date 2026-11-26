@@ -116,7 +116,9 @@ export function FleetDispatchView({
     }
   }, [fleetPrefill, setFleetPrefill, planet.ships]);
 
-  const shipDefs = getObjectsByCategory('ship').filter((s) => s.id !== 'solar_satellite');
+  const shipDefs = getObjectsByCategory('ship').filter(
+    (s) => s.id !== 'solar_satellite' && s.id !== 'crawler',
+  );
   const flight = calculateFleetFlight(
     { galaxy: planet.galaxy, system: planet.system, position: planet.position },
     target,
@@ -125,6 +127,7 @@ export function FleetDispatchView({
     state.settings.fleetSpeed,
     speedPercent,
     state.user.characterClass,
+    planet.buildings.quantum_fuel_refinery ?? 0,
   );
 
   async function dispatch() {
