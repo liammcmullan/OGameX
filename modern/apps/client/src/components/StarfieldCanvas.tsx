@@ -51,11 +51,22 @@ const NEBULAE: Nebula[] = [
 export function StarfieldCanvas({
   enabled = true,
   alertMode = false,
+  warpKey = 0,
 }: {
   enabled?: boolean;
   alertMode?: boolean;
+  warpKey?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const warpBoostRef = useRef(0);
+  const prevWarpKeyRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (prevWarpKeyRef.current !== null && prevWarpKeyRef.current !== warpKey && warpKey !== 0) {
+      warpBoostRef.current = 1.0;
+    }
+    prevWarpKeyRef.current = warpKey;
+  }, [warpKey]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -221,13 +232,33 @@ export function StarfieldCanvas({
       }
       ctx.restore();
 
-      // 4. Parallax drifting starfield
+      // 4. Parallax drifting starfield (+ radial hyperspace warp-burst on colony switch)
+      const warp = animate ? warpBoostRef.current : 0;
+      if (warp > 0) {
+        warpBoostRef.current = Math.max(0, warp - dt * 1.9);
+      }
+      const centerX = width * 0.5;
+      const centerY = height * 0.5;
+
       for (const s of stars) {
         if (animate) {
-          s.x -= 5.5 * s.z * dt;
-          s.y += 1.4 * s.z * dt;
-          if (s.x < -12) s.x = width + 12;
-          if (s.y > height + 12) s.y = -12;
+          if (warp > 0.02) {
+            const dx = s.x - centerX;
+            const dy = s.y - centerY;
+            const dist = Math.hypot(dx, dy) || 1;
+            const push = (260 + 420 * s.z) * warp * dt;
+            s.x += (dx / dist) * push;
+            s.y += (dy / dist) * push;
+            if (s.x < -20 || s.x > width + 20 || s.y < -20 || s.y > height + 20) {
+              s.x = centerX + (Math.random() - 0.5) * width * 0.35;
+              s.y = centerY + (Math.random() - 0.5) * height * 0.35;
+            }
+          } else {
+            s.x -= 5.5 * s.z * dt;
+            s.y += 1.4 * s.z * dt;
+            if (s.x < -12) s.x = width + 12;
+            if (s.y > height + 12) s.y = -12;
+          }
         }
 
         const px = s.x - mouseX * 18 * s.z;
@@ -235,19 +266,32 @@ export function StarfieldCanvas({
         const twinkle = animate
           ? 0.65 + 0.35 * Math.sin(t * s.twinkleSpeed + s.twinklePhase)
           : 0.9;
-        const alpha = Math.min(1, s.baseAlpha * twinkle);
+        const alpha = Math.min(1, s.baseAlpha * twinkle + warp * 0.35);
 
-        ctx.fillStyle = `rgba(${s.color}, ${alpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(px, py, s.radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Subtle soft glow on nearest bright stars
-        if (s.z === 1.0 && s.radius > 1.55) {
-          ctx.fillStyle = `rgba(${s.color}, ${(alpha * 0.16).toFixed(3)})`;
+        if (warp > 0.05) {
+          const dx = px - centerX;
+          const dy = py - centerY;
+          const dist = Math.hypot(dx, dy) || 1;
+          const streakLen = (18 + 52 * s.z) * warp;
+          ctx.strokeStyle = `rgba(165, 243, 252, ${Math.min(0.95, alpha).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1, s.radius * 0.9);
           ctx.beginPath();
-          ctx.arc(px, py, s.radius * 3.1, 0, Math.PI * 2);
+          ctx.moveTo(px, py);
+          ctx.lineTo(px - (dx / dist) * streakLen, py - (dy / dist) * streakLen);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = `rgba(${s.color}, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(px, py, s.radius, 0, Math.PI * 2);
           ctx.fill();
+
+          // Subtle soft glow on nearest bright stars
+          if (s.z === 1.0 && s.radius > 1.55) {
+            ctx.fillStyle = `rgba(${s.color}, ${(alpha * 0.16).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(px, py, s.radius * 3.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
 

@@ -280,17 +280,49 @@ export function OverviewView({
         </div>
       )}
 
-      {/* Planet Hero */}
-      <div className="starfield-bg relative overflow-hidden rounded-2xl border border-cyan-500/25 bg-gradient-to-br from-slate-950 via-slate-900/95 to-cyan-950/40 p-6 shadow-xl shadow-cyan-950/30">
+      {/* Planet Hero — Living Orbital Diorama */}
+      {(() => {
+        const hasMoon = state.moons.some((m) => m.planetId === planet.id);
+        const hasShield =
+          (planet.defenses.small_shield_dome ?? 0) > 0 || (planet.defenses.large_shield_dome ?? 0) > 0;
+        const satCount = planet.ships.solar_satellite ?? 0;
+        return (
+      <div className="hud-card starfield-bg relative overflow-hidden rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-slate-950/90 via-slate-900/85 to-cyan-950/35 p-6 shadow-xl shadow-cyan-950/30">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-5">
-            <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
-              <div className="animate-orbit-slow pointer-events-none absolute inset-0 rounded-full border border-dashed border-cyan-400/35" />
-              <div className="animate-orbit-reverse pointer-events-none absolute -inset-1.5 rounded-full border border-indigo-400/20" />
+            <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
+              {/* Outer orbital ring (+ orbiting Moon if present) */}
+              <div className="animate-orbit-slow pointer-events-none absolute inset-0 rounded-full border border-dashed border-cyan-400/35">
+                {hasMoon && (
+                  <span
+                    className="absolute -top-1.5 left-1/2 h-3.5 w-3.5 -translate-x-1/2 rounded-full bg-gradient-to-br from-indigo-200 to-slate-400 shadow-md shadow-indigo-400/60 ring-1 ring-white/40"
+                    title="Orbiting Moon"
+                  />
+                )}
+              </div>
+              {/* Inner orbital ring (+ Solar Satellite glints if built) */}
+              <div className="animate-orbit-reverse pointer-events-none absolute inset-2 rounded-full border border-indigo-400/25">
+                {satCount > 0 && (
+                  <>
+                    <span className="absolute top-1/2 -left-1 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-amber-300 shadow shadow-amber-400" />
+                    {satCount >= 5 && (
+                      <span className="absolute top-1/2 -right-1 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-amber-200 shadow shadow-amber-400" />
+                    )}
+                  </>
+                )}
+              </div>
+              {/* Active construction glowing arc */}
+              {activeBuild && (
+                <div className="animate-orbit-slow pointer-events-none absolute -inset-1 rounded-full border-2 border-transparent border-t-emerald-400/80 border-r-cyan-400/50" />
+              )}
+              {/* Planetary Shield Dome halo */}
+              {hasShield && (
+                <div className="pointer-events-none absolute inset-3 rounded-full bg-cyan-400/10 ring-2 ring-cyan-400/50 blur-[1px]" />
+              )}
               <img
                 src={`/assets/planets/slot_${planet.position}.webp`}
                 alt={planet.name}
-                className="h-20 w-20 rounded-full object-cover shadow-lg shadow-cyan-500/30 ring-2 ring-cyan-400/40"
+                className="relative h-20 w-20 rounded-full object-cover shadow-lg shadow-cyan-500/30 ring-2 ring-cyan-400/40"
               />
             </div>
             <div>
@@ -464,6 +496,8 @@ export function OverviewView({
           </div>
         )}
       </div>
+        );
+      })()}
 
       {/* Space Dock Wreck Field Banner */}
       {planet.wreckField && (
@@ -673,47 +707,107 @@ export function OverviewView({
         {state.fleets.length === 0 ? (
           <div className="text-xs text-slate-500">No fleets currently in flight.</div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {state.fleets.map((f) => {
-              const targetTime = f.status === 'outbound' ? f.arrives_at : f.return_at;
+              const targetTime =
+                f.status === 'outbound'
+                  ? f.arrives_at
+                  : f.status === 'holding' && f.hold_until
+                    ? f.hold_until
+                    : f.return_at;
+              const segStart =
+                f.status === 'outbound'
+                  ? f.departed_at
+                  : f.status === 'holding'
+                    ? f.arrives_at
+                    : f.hold_until && f.hold_until > f.arrives_at
+                      ? f.hold_until
+                      : f.arrives_at;
+              const pct = Math.max(
+                2,
+                Math.min(98, ((now - segStart) / Math.max(1, targetTime - segStart)) * 100),
+              );
               const shipTotal = Object.values(f.ships).reduce((a, b) => a + b, 0);
+              const isHostile =
+                f.mission_type === 'attack' ||
+                f.mission_type === 'acs_attack' ||
+                f.mission_type === 'moon_destruction';
+              const laneColor =
+                f.status === 'returning' || f.mission_type === 'acs_defend'
+                  ? 'bg-emerald-400'
+                  : isHostile
+                    ? 'bg-rose-400'
+                    : f.mission_type === 'recycle'
+                      ? 'bg-amber-400'
+                      : 'bg-cyan-400';
+              const fromLabel =
+                f.status === 'returning'
+                  ? `[${f.targetCoords.galaxy}:${f.targetCoords.system}:${f.targetCoords.position}]`
+                  : `[${f.originCoords.galaxy}:${f.originCoords.system}:${f.originCoords.position}]`;
+              const toLabel =
+                f.status === 'returning'
+                  ? `[${f.originCoords.galaxy}:${f.originCoords.system}:${f.originCoords.position}]`
+                  : `[${f.targetCoords.galaxy}:${f.targetCoords.system}:${f.targetCoords.position}]`;
+
               return (
                 <div
                   key={f.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs"
+                  className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/75 px-3.5 py-2.5 text-xs backdrop-blur-sm"
                 >
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="rounded-md bg-cyan-500/15 px-2 py-0.5 font-semibold uppercase text-cyan-300">
-                      {f.mission_type}
-                    </span>
-                    <span className="text-slate-300">
-                      [{f.originCoords.galaxy}:{f.originCoords.system}:{f.originCoords.position}] → [
-                      {f.targetCoords.galaxy}:{f.targetCoords.system}:{f.targetCoords.position}]
-                    </span>
-                    <span className="text-slate-400">({shipTotal} ships)</span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
-                        f.status === 'outbound'
-                          ? 'bg-amber-500/15 text-amber-300'
-                          : 'bg-emerald-500/15 text-emerald-300'
-                      }`}
-                    >
-                      {f.status}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {fmtDuration((targetTime - now) / 1000)}
-                    </span>
-                    {f.status === 'outbound' && (
-                      <button
-                        type="button"
-                        onClick={() => recallFleet(f.id)}
-                        className="flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-md px-2 py-0.5 font-semibold uppercase ${
+                          isHostile
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : 'bg-cyan-500/15 text-cyan-300'
+                        }`}
                       >
-                        <RotateCcw className="h-3 w-3" /> Recall
-                      </button>
-                    )}
+                        {f.mission_type.replace('_', ' ')}
+                      </span>
+                      <span className="text-slate-400">({shipTotal} ships)</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
+                          f.status === 'outbound'
+                            ? 'bg-amber-500/15 text-amber-300'
+                            : f.status === 'holding'
+                              ? 'bg-indigo-500/20 text-indigo-200'
+                              : 'bg-emerald-500/15 text-emerald-300'
+                        }`}
+                      >
+                        {f.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-cyan-200 tabular-nums">
+                        {fmtDuration((targetTime - now) / 1000)}
+                      </span>
+                      {(f.status === 'outbound' || f.status === 'holding') && (
+                        <button
+                          type="button"
+                          onClick={() => recallFleet(f.id)}
+                          className="flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                        >
+                          <RotateCcw className="h-3 w-3" /> Recall
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {/* Animated Hyperspace Transit Bar */}
+                  <div className="flex items-center gap-2.5 font-mono text-[10px] text-slate-400">
+                    <span>{fromLabel}</span>
+                    <div className="relative h-2 flex-1 rounded-full bg-slate-900">
+                      <div className="absolute inset-y-0 left-0 right-0 my-auto h-[1px] border-t border-dashed border-slate-700" />
+                      <div
+                        className={`absolute top-1/2 h-1 -translate-y-1/2 rounded-full opacity-50 transition-all duration-700 ${laneColor}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                      <span
+                        className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-md transition-all duration-700 ${laneColor}`}
+                        style={{ left: `${pct}%` }}
+                      />
+                    </div>
+                    <span className="text-slate-200">{toLabel}</span>
                   </div>
                 </div>
               );
@@ -1088,7 +1182,7 @@ export function UpgradeGridView({
           </div>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-950">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-500"
+              className="progress-shimmer h-full rounded-full transition-all duration-500"
               style={{ width: `${activeProgressPct}%` }}
             />
           </div>

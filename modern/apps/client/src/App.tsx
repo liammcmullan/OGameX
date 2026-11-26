@@ -214,7 +214,7 @@ export function App() {
 
   return (
     <>
-      <StarfieldCanvas enabled={dynamicBgEnabled} alertMode={hasHostileIncoming} />
+      <StarfieldCanvas enabled={dynamicBgEnabled} alertMode={hasHostileIncoming} warpKey={planet.id} />
       <div className="relative z-10 flex min-h-screen flex-col">
         {/* Top Resource Bar */}
         <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur">
@@ -532,7 +532,7 @@ export function App() {
           </aside>
 
           {/* Active View */}
-          <main className="min-w-0 flex-1">
+          <main key={activeTab} className="view-fade-in min-w-0 flex-1">
             {activeTab === 'overview' && <OverviewView state={state} planet={planet} now={now} />}
             {activeTab === 'resources' && (
               <UpgradeGridView

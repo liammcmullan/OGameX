@@ -33,6 +33,35 @@ const COMBAT_SHIP_IDS = [
   'deathstar',
 ];
 
+function EventEmblem({ type }: { type: GalacticEventData['eventType'] }) {
+  if (type === 'pirate_boss') {
+    return (
+      <svg viewBox="0 0 64 64" className="h-12 w-12 shrink-0 rounded-xl border border-rose-500/40 bg-slate-950/90 p-1.5 shadow-lg shadow-rose-950/60">
+        <circle cx="32" cy="32" r="24" fill="none" stroke="rgba(244,63,94,0.35)" strokeDasharray="4 3" />
+        <path d="M32 8 L46 28 L56 38 L42 42 L38 54 L32 46 L26 54 L22 42 L8 38 L18 28 Z" fill="rgba(244,63,94,0.85)" stroke="#fda4af" strokeWidth="1.5" />
+        <circle cx="32" cy="30" r="4" fill="#fef08a" />
+      </svg>
+    );
+  }
+  if (type === 'gold_rush') {
+    return (
+      <svg viewBox="0 0 64 64" className="h-12 w-12 shrink-0 rounded-xl border border-amber-500/40 bg-slate-950/90 p-1.5 shadow-lg shadow-amber-950/60">
+        <path d="M12 50 L36 26" stroke="rgba(251,191,36,0.45)" strokeWidth="6" strokeLinecap="round" />
+        <polygon points="40,12 52,24 46,38 30,36 26,20" fill="#f59e0b" stroke="#fde68a" strokeWidth="1.5" />
+        <circle cx="20" cy="46" r="3" fill="#fcd34d" />
+        <circle cx="50" cy="46" r="2.5" fill="#fef08a" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 64 64" className="h-12 w-12 shrink-0 rounded-xl border border-cyan-500/40 bg-slate-950/90 p-1.5 shadow-lg shadow-cyan-950/60">
+      <circle cx="32" cy="32" r="14" fill="#38bdf8" opacity="0.9" />
+      <circle cx="32" cy="32" r="21" fill="none" stroke="#67e8f9" strokeWidth="2" strokeDasharray="6 4" opacity="0.7" />
+      <path d="M32 6 V13 M32 51 V58 M6 32 H13 M51 32 H58 M13 13 L18 18 M46 46 L51 51 M51 13 L46 18 M18 46 L13 51" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function GalacticEventsView({
   planet,
   now,
@@ -130,19 +159,22 @@ export function GalacticEventsView({
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      {isBoss && <Skull className="h-5 w-5 text-rose-400" />}
-                      {isGold && <Gem className="h-5 w-5 text-amber-400" />}
-                      {isFlare && <Sun className="h-5 w-5 text-cyan-300" />}
-                      <h3 className="text-sm font-bold text-white">{ev.title}</h3>
-                      {!isFlare && (
-                        <span className="rounded bg-slate-950/80 px-2 py-0.5 font-mono text-[11px] text-cyan-300">
-                          [{ev.galaxy}:{ev.system}:{ev.position}]
-                        </span>
-                      )}
+                  <div className="flex items-start gap-3">
+                    <EventEmblem type={ev.eventType} />
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        {isBoss && <Skull className="h-4 w-4 text-rose-400" />}
+                        {isGold && <Gem className="h-4 w-4 text-amber-400" />}
+                        {isFlare && <Sun className="h-4 w-4 text-cyan-300" />}
+                        <h3 className="text-sm font-bold text-white">{ev.title}</h3>
+                        {!isFlare && (
+                          <span className="rounded bg-slate-950/80 px-2 py-0.5 font-mono text-[11px] text-cyan-300">
+                            [{ev.galaxy}:{ev.system}:{ev.position}]
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-300">{ev.description}</p>
                     </div>
-                    <p className="text-xs text-slate-300">{ev.description}</p>
                   </div>
                   <div className="flex items-center gap-1.5 rounded-xl bg-slate-950/70 px-3 py-1.5 font-mono text-xs text-amber-300">
                     <Clock className="h-3.5 w-3.5" /> {fmtDuration(remSec)} left
