@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bot, CheckCheck, Crosshair, FastForward, PlusCircle, Send, Swords, Trash2 } from 'lucide-react';
+import { Bot, CheckCheck, Crosshair, FastForward, Mail, PlusCircle, Send, Swords, Trash2 } from 'lucide-react';
 import { GAME_OBJECTS_BY_ID, type BattleResult, type UniverseSettings } from '@ogamex/game-core';
 import { apiFetch } from '../api';
 import { useGameStore, type GameStateData, type PlanetData } from '../store';
@@ -19,6 +19,23 @@ interface MessageItem {
 export function MessagesView() {
   const { refreshState, setActiveTab, setSimPrefill, setFleetPrefill, pushToast } = useGameStore();
   const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [dmTo, setDmTo] = useState('');
+  const [dmBody, setDmBody] = useState('');
+
+  async function sendDm(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dmTo.trim() || !dmBody.trim()) return;
+    try {
+      const res = await apiFetch<{ recipient: string }>('/api/messages/dm', {
+        method: 'POST',
+        body: { toUsername: dmTo, body: dmBody },
+      });
+      pushToast(`Direct message sent to ${res.recipient}!`, 'success');
+      setDmBody('');
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    }
+  }
 
   async function load() {
     const list = await apiFetch<MessageItem[]>('/api/messages');
@@ -47,6 +64,32 @@ export function MessagesView() {
           <CheckCheck className="h-3.5 w-3.5" /> Refresh
         </button>
       </div>
+
+      {/* Compose 1-on-1 Direct Message */}
+      <form
+        onSubmit={sendDm}
+        className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/75 p-3 text-xs"
+      >
+        <Mail className="h-4 w-4 text-cyan-400" />
+        <input
+          value={dmTo}
+          onChange={(e) => setDmTo(e.target.value)}
+          placeholder="Commander username..."
+          className="w-44 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+        />
+        <input
+          value={dmBody}
+          onChange={(e) => setDmBody(e.target.value)}
+          placeholder="Send a private 1-on-1 direct message..."
+          className="min-w-[200px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+        />
+        <button
+          type="submit"
+          className="inline-flex items-center gap-1 rounded-xl bg-cyan-600 px-3.5 py-1.5 font-semibold text-white hover:bg-cyan-500"
+        >
+          <Send className="h-3.5 w-3.5" /> Send DM
+        </button>
+      </form>
 
       {messages.length === 0 ? (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 text-center text-xs text-slate-500">
@@ -77,6 +120,17 @@ export function MessagesView() {
               </div>
             </div>
             <p className="mt-2 leading-relaxed text-slate-300">{m.body}</p>
+            {m.payload && typeof (m.payload as { dmFromUsername?: string }).dmFromUsername === 'string' && (
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDmTo(String((m.payload as { dmFromUsername: string }).dmFromUsername))}
+                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25"
+                >
+                  <Send className="h-3 w-3" /> Reply to {String((m.payload as { dmFromUsername: string }).dmFromUsername)}
+                </button>
+              </div>
+            )}
 
             {m.category === 'combat' && m.payload && Boolean((m.payload as { battle?: BattleResult }).battle) && (
               <BattleReportCard
@@ -208,9 +262,28 @@ interface ChatItem {
 }
 
 export function HighscoresChatView({ state }: { state: GameStateData }) {
-  const { liveChat, setLiveChat } = useGameStore();
+  const { liveChat, setLiveChat, onlineUsers, pushToast } = useGameStore();
   const [scores, setScores] = useState<HighscoreRow[]>([]);
   const [text, setText] = useState('');
+  const [dmTarget, setDmTarget] = useState<{ id: number; username: string } | null>(null);
+  const [dmText, setDmText] = useState('');
+  const onlineIds = new Set(onlineUsers.map((u) => u.id));
+
+  async function sendQuickDm(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dmTarget || !dmText.trim()) return;
+    try {
+      await apiFetch('/api/messages/dm', {
+        method: 'POST',
+        body: { toUserId: dmTarget.id, body: dmText },
+      });
+      pushToast(`DM sent to ${dmTarget.username}!`, 'success');
+      setDmText('');
+      setDmTarget(null);
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    }
+  }
 
   useEffect(() => {
     apiFetch<HighscoreRow[]>('/api/highscores').then(setScores).catch(() => {});
@@ -253,11 +326,29 @@ export function HighscoresChatView({ state }: { state: GameStateData }) {
                 <td className="px-4 py-2.5 font-mono text-slate-400">{idx + 1}</td>
                 <td className="px-4 py-2.5 font-medium text-white">
                   <div className="flex items-center gap-2">
+                    {row.is_bot === 0 && (
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          onlineIds.has(row.id) ? 'bg-emerald-400 shadow-sm shadow-emerald-400/70' : 'bg-slate-700'
+                        }`}
+                        title={onlineIds.has(row.id) ? 'Online Now' : 'Offline'}
+                      />
+                    )}
                     <span>{row.username}</span>
                     {row.is_bot === 1 && (
                       <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
                         <Bot className="h-3 w-3" /> AI
                       </span>
+                    )}
+                    {row.is_bot === 0 && row.id !== state.user.id && (
+                      <button
+                        type="button"
+                        onClick={() => setDmTarget({ id: row.id, username: row.username })}
+                        className="rounded p-1 text-slate-400 hover:bg-cyan-500/20 hover:text-cyan-300"
+                        title={`Send Direct Message to ${row.username}`}
+                      >
+                        <Mail className="h-3 w-3" />
+                      </button>
                     )}
                   </div>
                 </td>
@@ -280,12 +371,55 @@ export function HighscoresChatView({ state }: { state: GameStateData }) {
       </div>
 
       <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
-        <h3 className="mb-3 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <h3 className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
           <span>Universe Comms</span>
           <span className="inline-flex items-center gap-1 text-[10px] font-normal text-emerald-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> {onlineUsers.length} Online
           </span>
         </h3>
+        {onlineUsers.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1.5 border-b border-slate-800/80 pb-2.5">
+            {onlineUsers.map((u) => (
+              <button
+                key={u.id}
+                type="button"
+                disabled={u.id === state.user.id}
+                onClick={() => setDmTarget({ id: u.id, username: u.username })}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-950/30 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-900/40 disabled:cursor-default disabled:opacity-80"
+                title={u.id === state.user.id ? 'You (Online)' : `Click to DM ${u.username}`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                {u.username}
+              </button>
+            ))}
+          </div>
+        )}
+        {dmTarget && (
+          <form
+            onSubmit={sendQuickDm}
+            className="mb-3 flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-950/30 p-2 text-xs"
+          >
+            <input
+              value={dmText}
+              onChange={(e) => setDmText(e.target.value)}
+              placeholder={`DM to ${dmTarget.username}...`}
+              className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-cyan-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-cyan-500"
+            >
+              Send
+            </button>
+            <button
+              type="button"
+              onClick={() => setDmTarget(null)}
+              className="rounded-lg px-1.5 py-1 text-[11px] text-slate-400 hover:text-white"
+            >
+              ×
+            </button>
+          </form>
+        )}
         <div className="mb-3 flex-1 space-y-2 overflow-y-auto pr-1 text-xs" style={{ maxHeight: 360 }}>
           {liveChat.length === 0 ? (
             <div className="text-slate-500">No transmissions yet.</div>

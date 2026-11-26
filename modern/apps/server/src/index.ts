@@ -93,6 +93,26 @@ function broadcastChat(chatMsg: unknown): void {
   }
 }
 
+function getOnlineUsers(): { id: number; username: string; activeTitle: string }[] {
+  const ids = Array.from(socketsByUser.keys());
+  if (ids.length === 0) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = db
+    .prepare(`SELECT id, username, active_title FROM users WHERE id IN (${placeholders}) AND is_bot = 0`)
+    .all(...ids) as { id: number; username: string; active_title?: string }[];
+  return rows.map((r) => ({ id: r.id, username: r.username, activeTitle: r.active_title ?? '' }));
+}
+
+function broadcastPresence(): void {
+  const online = getOnlineUsers();
+  const msg = JSON.stringify({ event: 'presence:update', payload: online, ts: Date.now() });
+  for (const set of socketsByUser.values()) {
+    for (const ws of set) {
+      if (ws.readyState === 1) ws.send(msg);
+    }
+  }
+}
+
 setNotifier(notifyUser);
 
 function extractToken(req: { headers: Record<string, unknown> }): string | undefined {
@@ -2806,6 +2826,42 @@ fastify.post('/api/admin/reset-universe', async (req, reply) => {
   return { ok: true };
 });
 
+// ===================== ONLINE PRESENCE & DIRECT MESSAGES =====================
+fastify.get('/api/presence', async (req) => {
+  requireUser(req);
+  return getOnlineUsers();
+});
+
+fastify.post('/api/messages/dm', async (req, reply) => {
+  const user = requireUser(req);
+  const { toUserId, toUsername, body } = req.body as {
+    toUserId?: number;
+    toUsername?: string;
+    body: string;
+  };
+  const cleanBody = (body ?? '').trim().slice(0, 600);
+  if (!cleanBody) return reply.code(400).send({ error: 'Message cannot be empty.' });
+
+  const recipient = (
+    toUserId
+      ? db.prepare('SELECT id, username, is_bot FROM users WHERE id = ?').get(Number(toUserId))
+      : db.prepare('SELECT id, username, is_bot FROM users WHERE LOWER(username) = LOWER(?)').get((toUsername ?? '').trim())
+  ) as { id: number; username: string; is_bot: number } | undefined;
+
+  if (!recipient) return reply.code(404).send({ error: 'Commander not found.' });
+  if (recipient.id === user.id) return reply.code(400).send({ error: 'Cannot send a direct message to yourself.' });
+  if (recipient.is_bot === 1) return reply.code(400).send({ error: 'AI bot empires do not answer direct messages.' });
+
+  sendMessage(
+    recipient.id,
+    'system',
+    `Direct Message from ${user.username}`,
+    cleanBody,
+    { dmFromId: user.id, dmFromUsername: user.username },
+  );
+  return { ok: true, recipient: recipient.username };
+});
+
 // ===================== WEBSOCKET =====================
 fastify.get('/ws', { websocket: true }, (socket, req) => {
   const query = req.query as { token?: string };
@@ -2820,10 +2876,12 @@ fastify.get('/ws', { websocket: true }, (socket, req) => {
     socketsByUser.set(userId, set);
   }
   set.add(socket);
+  broadcastPresence();
 
   socket.on('close', () => {
     set?.delete(socket);
     if (set && set.size === 0) socketsByUser.delete(userId);
+    broadcastPresence();
   });
 });
 

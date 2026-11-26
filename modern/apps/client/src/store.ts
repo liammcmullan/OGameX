@@ -209,6 +209,12 @@ interface Toast {
   tone: 'info' | 'success' | 'error';
 }
 
+export interface OnlineUser {
+  id: number;
+  username: string;
+  activeTitle?: string;
+}
+
 interface AppStore {
   token: string | null;
   state: GameStateData | null;
@@ -220,6 +226,7 @@ interface AppStore {
   simPrefill: SimPrefill | null;
   liveChat: LiveChatItem[];
   liveAllianceChat: LiveChatItem[];
+  onlineUsers: OnlineUser[];
   soundEnabled: boolean;
   notificationsEnabled: boolean;
   dynamicBgEnabled: boolean;
@@ -256,6 +263,7 @@ export const useGameStore = create<AppStore>((set, get) => ({
   simPrefill: null,
   liveChat: [],
   liveAllianceChat: [],
+  onlineUsers: [],
   soundEnabled: localStorage.getItem('ogamex_sound') !== 'false',
   notificationsEnabled: localStorage.getItem('ogamex_notify') === 'true',
   dynamicBgEnabled: localStorage.getItem('ogamex_dynamic_bg') !== 'false',
@@ -353,20 +361,28 @@ export const useGameStore = create<AppStore>((set, get) => ({
     const ws = new WebSocket(`${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`);
     wsInstance = ws;
 
-    ws.onopen = () => set({ wsConnected: true });
+    ws.onopen = () => {
+      set({ wsConnected: true });
+      apiFetch<OnlineUser[]>('/api/presence')
+        .then((onlineUsers) => set({ onlineUsers }))
+        .catch(() => {});
+    };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data) as {
           event: string;
-          payload?: { category?: string; subject?: string } & Partial<LiveChatItem>;
+          payload?: unknown;
         };
-        if (msg.event === 'state:update') {
+        if (msg.event === 'presence:update' && Array.isArray(msg.payload)) {
+          set({ onlineUsers: msg.payload as OnlineUser[] });
+        } else if (msg.event === 'state:update') {
           get().refreshState();
           if (get().soundEnabled) playChime('build');
         } else if (msg.event === 'message:new') {
+          const p = (msg.payload ?? {}) as { category?: string; subject?: string };
           get().refreshState();
-          const subj = msg.payload?.subject;
-          const cat = msg.payload?.category;
+          const subj = p.subject;
+          const cat = p.category;
           if (subj) {
             get().pushToast(subj, cat === 'combat' ? 'error' : 'info');
             if (get().soundEnabled) {
@@ -376,22 +392,26 @@ export const useGameStore = create<AppStore>((set, get) => ({
               sendBrowserNotification('OGameX Command', subj);
             }
           }
-        } else if (msg.event === 'chat:new' && msg.payload?.id) {
+        } else if (msg.event === 'chat:new' && msg.payload) {
           const incoming = msg.payload as LiveChatItem;
-          set((s) =>
-            s.liveChat.some((c) => c.id === incoming.id)
-              ? s
-              : { liveChat: [...s.liveChat.slice(-60), incoming] },
-          );
-          if (get().soundEnabled) playChime('chat');
-        } else if (msg.event === 'alliance_chat:new' && msg.payload?.id) {
+          if (incoming.id) {
+            set((s) =>
+              s.liveChat.some((c) => c.id === incoming.id)
+                ? s
+                : { liveChat: [...s.liveChat.slice(-60), incoming] },
+            );
+            if (get().soundEnabled) playChime('chat');
+          }
+        } else if (msg.event === 'alliance_chat:new' && msg.payload) {
           const incoming = msg.payload as LiveChatItem;
-          set((s) =>
-            s.liveAllianceChat.some((c) => c.id === incoming.id)
-              ? s
-              : { liveAllianceChat: [...s.liveAllianceChat.slice(-60), incoming] },
-          );
-          if (get().soundEnabled) playChime('chat');
+          if (incoming.id) {
+            set((s) =>
+              s.liveAllianceChat.some((c) => c.id === incoming.id)
+                ? s
+                : { liveAllianceChat: [...s.liveAllianceChat.slice(-60), incoming] },
+            );
+            if (get().soundEnabled) playChime('chat');
+          }
         }
       } catch {
         // ignore
