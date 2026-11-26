@@ -57,6 +57,7 @@ export interface GameObjectDef {
   description: string;
   baseCost: Resources;
   costFactor: number; // 1 for ships/defenses
+  energyRequirementBase?: number; // e.g. 300000 for Graviton Technology
   requirements: Requirement[];
   combat?: CombatStats;
   maxCount?: number; // e.g. 1 for shield domes

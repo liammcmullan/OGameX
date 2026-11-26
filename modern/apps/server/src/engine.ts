@@ -107,6 +107,7 @@ export function syncPlanetResources(planetId: number, now = Date.now()): PlanetR
     settings.economySpeed * flareMult,
     pct,
     charClass,
+    ships.crawler ?? 0,
   );
 
   const hours = elapsedSec / 3600;

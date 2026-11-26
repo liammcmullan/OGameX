@@ -4,6 +4,8 @@ import {
   calculateMoonDestructionChances,
   calculateProduction,
   checkRequirements,
+  getEffectiveResearchLabLevel,
+  getEnergyRequirement,
   getStorageCapacity,
   getUpgradeCost,
   runBattle,
@@ -91,6 +93,39 @@ describe('@ogamex/game-core formulas', () => {
     const swarm = calculateMoonDestructionChances(8100, 100);
     expect(swarm.moonDestroyChance).toBe(100);
     expect(swarm.deathstarLossChance).toBe(45);
+  });
+
+  it('computes IRN pooled labs, Graviton energy requirement, Crawler boost, and Fuel Refinery discount', () => {
+    expect(getEffectiveResearchLabLevel([12, 10, 8, 4], 0)).toBe(12);
+    expect(getEffectiveResearchLabLevel([12, 10, 8, 4], 2)).toBe(30); // top 3 labs
+    expect(getEnergyRequirement('graviton_technology', 1)).toBe(300000);
+    expect(getEnergyRequirement('graviton_technology', 2)).toBe(900000);
+
+    const noCrawl = calculateProduction({ metal_mine: 10, solar_plant: 15 }, {}, 0, 50, 10, undefined, 'collector', 0);
+    const withCrawl = calculateProduction({ metal_mine: 10, solar_plant: 15 }, {}, 0, 50, 10, undefined, 'collector', 50);
+    expect(withCrawl.metalPerHour).toBeGreaterThan(noCrawl.metalPerHour);
+
+    const baseFlight = calculateFleetFlight(
+      { galaxy: 1, system: 1, position: 4 },
+      { galaxy: 1, system: 10, position: 4 },
+      { cruiser: 10 },
+      { impulse_drive: 5 },
+      5,
+      100,
+      'none',
+      0,
+    );
+    const refinedFlight = calculateFleetFlight(
+      { galaxy: 1, system: 1, position: 4 },
+      { galaxy: 1, system: 10, position: 4 },
+      { cruiser: 10 },
+      { impulse_drive: 5 },
+      5,
+      100,
+      'none',
+      5,
+    );
+    expect(refinedFlight.fuel).toBeLessThan(baseFlight.fuel);
   });
 });
 

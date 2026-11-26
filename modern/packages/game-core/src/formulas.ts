@@ -73,6 +73,7 @@ export function calculateProduction(
   economySpeed: number,
   percentages?: Partial<ProductionPercentages>,
   characterClass: CharacterClassId = 'none',
+  crawlers = 0,
 ): ProductionBreakdown {
   const metalLvl = buildings.metal_mine ?? 0;
   const crystalLvl = buildings.crystal_mine ?? 0;
@@ -110,7 +111,10 @@ export function calculateProduction(
   const metalEnergy = Math.ceil(10 * metalLvl * Math.pow(1.1, metalLvl) * metalPct);
   const crystalEnergy = Math.ceil(10 * crystalLvl * Math.pow(1.1, crystalLvl) * crystalPct);
   const deutEnergy = Math.ceil(20 * deutLvl * Math.pow(1.1, deutLvl) * deutPct);
-  const energyConsumed = metalEnergy + crystalEnergy + deutEnergy;
+  const maxEffectiveCrawlers = (metalLvl + crystalLvl + deutLvl) * 8;
+  const activeCrawlers = Math.min(Math.max(0, Math.floor(crawlers)), maxEffectiveCrawlers);
+  const crawlerEnergy = activeCrawlers * 50;
+  const energyConsumed = metalEnergy + crystalEnergy + deutEnergy + crawlerEnergy;
 
   const energyBalance = energyProduced - energyConsumed;
   const productionFactor =
@@ -119,6 +123,8 @@ export function calculateProduction(
       : energyProduced >= energyConsumed
         ? 1
         : Math.max(0, energyProduced / energyConsumed);
+
+  const crawlerBonus = 1 + activeCrawlers * (characterClass === 'collector' ? 0.0003 : 0.0002);
 
   // Base planetary income (scales with economy speed)
   const baseMetal = 30 * economySpeed;
@@ -132,7 +138,8 @@ export function calculateProduction(
     economySpeed *
     productionFactor *
     (1 + 0.01 * plasmaTech) *
-    collectorMineBonus;
+    collectorMineBonus *
+    crawlerBonus;
   const rawCrystal =
     20 *
     crystalLvl *
@@ -141,7 +148,8 @@ export function calculateProduction(
     economySpeed *
     productionFactor *
     (1 + 0.0066 * plasmaTech) *
-    collectorMineBonus;
+    collectorMineBonus *
+    crawlerBonus;
   const rawDeut =
     10 *
     deutLvl *
@@ -151,7 +159,8 @@ export function calculateProduction(
     economySpeed *
     productionFactor *
     (1 + 0.0033 * plasmaTech) *
-    collectorMineBonus;
+    collectorMineBonus *
+    crawlerBonus;
   const fusionDeutUse = Math.floor(10 * fusionLvl * Math.pow(1.1, fusionLvl) * fusionPct * economySpeed);
 
   return {
@@ -273,6 +282,7 @@ export function calculateFleetFlight(
   fleetSpeed: number,
   speedPercent = 100,
   characterClass: CharacterClassId = 'none',
+  fuelRefineryLevel = 0,
 ): { distance: number; slowestSpeed: number; durationSeconds: number; fuel: number; cargoCapacity: number } {
   const distance = calculateDistance(origin, target);
   let slowestSpeed = Infinity;
@@ -280,10 +290,14 @@ export function calculateFleetFlight(
   const hyperBonus = (1 + 0.05 * (techs.hyperspace_technology ?? 0)) * (characterClass === 'collector' ? 1.25 : 1.0);
   const cargoIds = new Set(['small_cargo', 'large_cargo']);
   const combatIds = new Set(['light_fighter', 'heavy_fighter', 'cruiser', 'battle_ship', 'battlecruiser', 'bomber', 'destroyer']);
+  const logisticsSpeedBonus = 1 + 0.05 * (techs.automated_logistics_tech ?? 0);
 
   const effectiveSpeed = (shipId: string) => {
     let s = getShipSpeed(shipId, techs);
-    if (characterClass === 'collector' && cargoIds.has(shipId)) s = Math.floor(s * 1.5);
+    if (cargoIds.has(shipId)) {
+      if (characterClass === 'collector') s = Math.floor(s * 1.5);
+      s = Math.floor(s * logisticsSpeedBonus);
+    }
     if (characterClass === 'general' && combatIds.has(shipId)) s = Math.floor(s * 1.25);
     return s;
   };
@@ -307,7 +321,8 @@ export function calculateFleetFlight(
     Math.round((10 + (3500 / speedFactor) * Math.sqrt((10 * distance) / slowestSpeed)) / fleetSpeed),
   );
 
-  const fuelMult = characterClass === 'discoverer' ? 0.75 : 1.0;
+  const refineryMult = Math.max(0.6, 1 - 0.04 * Math.max(0, fuelRefineryLevel));
+  const fuelMult = (characterClass === 'discoverer' ? 0.75 : 1.0) * refineryMult;
   let totalFuel = 0;
   for (const [shipId, count] of Object.entries(ships)) {
     if (count <= 0) continue;
@@ -330,6 +345,29 @@ export function calculateFleetFlight(
 
 export function getMaxPlanets(astrophysicsLevel: number): number {
   return Math.floor((astrophysicsLevel + 1) / 2) + 1;
+}
+
+export function getEnergyRequirement(objectId: string, targetLevel: number): number {
+  const def = GAME_OBJECTS_BY_ID[objectId];
+  if (!def?.energyRequirementBase) return 0;
+  return Math.floor(def.energyRequirementBase * Math.pow(def.costFactor, Math.max(0, targetLevel - 1)));
+}
+
+export function getEffectiveResearchLabLevel(
+  allPlanetLabLevels: number[],
+  irnLevel: number,
+): number {
+  const sorted = [...allPlanetLabLevels].filter((l) => l > 0).sort((a, b) => b - a);
+  const linked = Math.max(1, 1 + Math.max(0, irnLevel));
+  return sorted.slice(0, linked).reduce((sum, l) => sum + l, 0);
+}
+
+export function getMaxSupplyRoutes(logisticsTechLevel: number): number {
+  return 3 + Math.max(0, logisticsTechLevel) * 2;
+}
+
+export function getDarkMatterPerHour(synthesizerLevel: number): number {
+  return Math.max(0, synthesizerLevel) * 5;
 }
 
 export function getMaxFleetSlots(

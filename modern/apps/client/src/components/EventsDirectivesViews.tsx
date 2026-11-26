@@ -150,13 +150,12 @@ export function GalacticEventsView({
             return (
               <div
                 key={ev.id}
-                className={`rounded-2xl border p-5 ${
-                  isBoss
-                    ? 'border-rose-500/40 bg-rose-950/20'
-                    : isGold
-                      ? 'border-amber-500/40 bg-amber-950/20'
-                      : 'border-cyan-500/40 bg-cyan-950/20'
-                }`}
+                className={`rounded-2xl border p-5 ${isBoss
+                  ? 'border-rose-500/40 bg-rose-950/20'
+                  : isGold
+                    ? 'border-amber-500/40 bg-amber-950/20'
+                    : 'border-cyan-500/40 bg-cyan-950/20'
+                  }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex items-start gap-3">
@@ -434,11 +433,10 @@ export function DirectivesView() {
           <button
             type="button"
             onClick={() => equipTitle('')}
-            className={`rounded-lg px-2.5 py-1 text-[11px] ${
-              activeTitle === ''
-                ? 'bg-cyan-500/20 font-semibold text-cyan-200 ring-1 ring-cyan-500/40'
-                : 'bg-slate-800 text-slate-400 hover:text-white'
-            }`}
+            className={`rounded-lg px-2.5 py-1 text-[11px] ${activeTitle === ''
+              ? 'bg-cyan-500/20 font-semibold text-cyan-200 ring-1 ring-cyan-500/40'
+              : 'bg-slate-800 text-slate-400 hover:text-white'
+              }`}
           >
             None
           </button>
@@ -447,11 +445,10 @@ export function DirectivesView() {
               key={t}
               type="button"
               onClick={() => equipTitle(t)}
-              className={`rounded-lg px-2.5 py-1 text-[11px] ${
-                activeTitle === t
-                  ? 'bg-amber-500/20 font-semibold text-amber-200 ring-1 ring-amber-500/40'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
+              className={`rounded-lg px-2.5 py-1 text-[11px] ${activeTitle === t
+                ? 'bg-amber-500/20 font-semibold text-amber-200 ring-1 ring-amber-500/40'
+                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
             >
               {t}
             </button>
@@ -470,13 +467,12 @@ export function DirectivesView() {
           return (
             <div
               key={d.id}
-              className={`rounded-2xl border p-4 ${
-                d.claimed
-                  ? 'border-emerald-500/30 bg-emerald-950/15'
-                  : d.completed
-                    ? 'border-amber-500/40 bg-amber-950/20'
-                    : 'border-slate-800 bg-slate-900/75'
-              }`}
+              className={`rounded-2xl border p-4 ${d.claimed
+                ? 'border-emerald-500/30 bg-emerald-950/15'
+                : d.completed
+                  ? 'border-amber-500/40 bg-amber-950/20'
+                  : 'border-slate-800 bg-slate-900/75'
+                }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -505,9 +501,8 @@ export function DirectivesView() {
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
                   <div
-                    className={`h-full transition-all ${
-                      d.claimed ? 'bg-emerald-400' : d.completed ? 'bg-amber-400' : 'bg-cyan-400'
-                    }`}
+                    className={`h-full transition-all ${d.claimed ? 'bg-emerald-400' : d.completed ? 'bg-amber-400' : 'bg-cyan-400'
+                      }`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>

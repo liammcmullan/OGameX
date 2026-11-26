@@ -15,7 +15,11 @@ import {
   calculateProduction,
   checkRequirements,
   getBuildingDurationSeconds,
+  getDarkMatterPerHour,
+  getEffectiveResearchLabLevel,
+  getEnergyRequirement,
   getMaxFleetSlots,
+  getMaxSupplyRoutes,
   getPlanetTempRange,
   getResearchDurationSeconds,
   getUnitBatchCost,
@@ -256,6 +260,7 @@ fastify.get('/api/state', async (req) => {
       settings.economySpeed * flareMult,
       productionPct,
       charClass,
+      ships.crawler ?? 0,
     );
     const wfRow = db
       .prepare('SELECT * FROM wreck_fields WHERE planet_id = ?')
@@ -1154,7 +1159,7 @@ fastify.post('/api/fleets/dispatch', async (req, reply) => {
   for (const [id, rawCount] of Object.entries(body.ships ?? {})) {
     const cnt = Math.floor(Number(rawCount) || 0);
     if (cnt <= 0) continue;
-    if (id === 'solar_satellite') continue;
+    if (id === 'solar_satellite' || id === 'crawler') continue;
     if ((planetShips[id] ?? 0) < cnt) {
       return reply.code(400).send({ error: `Not enough ${id} on planet.` });
     }
@@ -1228,6 +1233,7 @@ fastify.post('/api/fleets/dispatch', async (req, reply) => {
     system: origin.system,
     position: origin.position,
   };
+  const originBuildings: BuildingLevels = JSON.parse(origin.buildings_json);
   const flight = calculateFleetFlight(
     originCoords,
     body.target,
@@ -1236,6 +1242,7 @@ fastify.post('/api/fleets/dispatch', async (req, reply) => {
     settings.fleetSpeed,
     body.speedPercent ?? 100,
     charClass,
+    originBuildings.quantum_fuel_refinery ?? 0,
   );
 
   const cargo: Resources = {
@@ -1274,7 +1281,14 @@ fastify.post('/api/fleets/dispatch', async (req, reply) => {
   let unionId: number | null = null;
 
   if (body.missionType === 'acs_defend') {
-    const holdSec = Math.max(30, Math.min(4 * 3600, Math.floor(body.holdSeconds ?? 120)));
+    const targetP = db
+      .prepare('SELECT buildings_json FROM planets WHERE galaxy = ? AND system = ? AND position = ?')
+      .get(body.target.galaxy, body.target.system, body.target.position) as
+      | { buildings_json: string }
+      | undefined;
+    const depotLvl = targetP ? ((JSON.parse(targetP.buildings_json) as BuildingLevels).alliance_depot ?? 0) : 0;
+    const maxHoldSec = (4 + depotLvl) * 3600;
+    const holdSec = Math.max(30, Math.min(maxHoldSec, Math.floor(body.holdSeconds ?? 120)));
     holdUntil = arrivesAt + holdSec * 1000;
     returnAt = holdUntil + flight.durationSeconds * 1000;
   } else if (body.missionType === 'acs_attack') {
@@ -1450,7 +1464,7 @@ fastify.post('/api/planets/:id/emergency-fleet-save', async (req, reply) => {
   const saveShips: UnitCounts = {};
   let totalShips = 0;
   for (const [id, cnt] of Object.entries(planetShips)) {
-    if (id === 'solar_satellite' || cnt <= 0) continue;
+    if (id === 'solar_satellite' || id === 'crawler' || cnt <= 0) continue;
     saveShips[id] = cnt;
     totalShips += cnt;
   }
@@ -1501,6 +1515,9 @@ fastify.post('/api/planets/:id/emergency-fleet-save', async (req, reply) => {
   const remainingShips: UnitCounts = {};
   if ((planetShips.solar_satellite ?? 0) > 0) {
     remainingShips.solar_satellite = planetShips.solar_satellite;
+  }
+  if ((planetShips.crawler ?? 0) > 0) {
+    remainingShips.crawler = planetShips.crawler;
   }
 
   db.prepare('UPDATE planets SET metal = ?, crystal = ?, deuterium = ?, ships_json = ? WHERE id = ?').run(
@@ -2905,6 +2922,35 @@ setInterval(() => {
     console.error('AI tick error:', err);
   }
 }, 45000);
+
+// Passive Dark Matter Synthesizer production tick (every 60s, exact +5 DM/hr per level)
+const dmSynthFracByUser = new Map<number, number>();
+setInterval(() => {
+  try {
+    const rows = db
+      .prepare('SELECT user_id, buildings_json FROM planets')
+      .all() as { user_id: number; buildings_json: string }[];
+    const dmPerMinByUser = new Map<number, number>();
+    for (const r of rows) {
+      const b: BuildingLevels = JSON.parse(r.buildings_json);
+      const lvl = b.dark_matter_synthesizer ?? 0;
+      if (lvl > 0) {
+        dmPerMinByUser.set(r.user_id, (dmPerMinByUser.get(r.user_id) ?? 0) + getDarkMatterPerHour(lvl) / 60);
+      }
+    }
+    for (const [uid, addFrac] of dmPerMinByUser.entries()) {
+      const total = (dmSynthFracByUser.get(uid) ?? 0) + addFrac;
+      const whole = Math.floor(total);
+      dmSynthFracByUser.set(uid, total - whole);
+      if (whole > 0) {
+        db.prepare('UPDATE users SET dark_matter = dark_matter + ? WHERE id = ?').run(whole, uid);
+        notifyUser(uid, 'state:update');
+      }
+    }
+  } catch (err) {
+    console.error('DM synthesizer tick error:', err);
+  }
+}, 60000);
 
 const PORT = Number(process.env.PORT ?? 3004);
 const HOST = process.env.HOST ?? '0.0.0.0';
