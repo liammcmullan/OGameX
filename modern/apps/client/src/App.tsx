@@ -370,6 +370,32 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-1.5">
+              {state.fleets.length > 0 && (() => {
+                const soonestMs = Math.min(
+                  ...state.fleets.map((f) =>
+                    f.status === 'outbound'
+                      ? f.arrives_at
+                      : f.status === 'holding' && f.hold_until
+                        ? f.hold_until
+                        : f.return_at,
+                  ),
+                );
+                const remSec = Math.max(0, (soonestMs - now) / 1000);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('fleet')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-2.5 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-900/50"
+                    title={`${state.fleets.length} active fleet(s) in flight — click to view live progress`}
+                  >
+                    <Rocket className="h-3.5 w-3.5 text-cyan-400" />
+                    <span className="font-mono font-bold">{state.fleets.length}</span>
+                    <span className="font-mono text-[11px] text-emerald-300 tabular-nums">
+                      {fmtDuration(remSec)}
+                    </span>
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
@@ -612,7 +638,7 @@ export function App() {
                 now={now}
               />
             )}
-            {activeTab === 'fleet' && <FleetDispatchView state={state} planet={planet} />}
+            {activeTab === 'fleet' && <FleetDispatchView state={state} planet={planet} now={now} />}
             {activeTab === 'galaxy' && <GalaxyView state={state} planet={planet} />}
             {activeTab === 'events' && <GalacticEventsView state={state} planet={planet} now={now} />}
             {activeTab === 'directives' && <DirectivesView />}

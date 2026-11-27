@@ -21,6 +21,7 @@ import {
   Play,
   Recycle,
   Rocket,
+  RotateCcw,
   Star,
   Swords,
   Table2,
@@ -36,9 +37,11 @@ import { fmtDuration, fmtNum } from './format';
 export function FleetDispatchView({
   state,
   planet,
+  now,
 }: {
   state: GameStateData;
   planet: PlanetData;
+  now: number;
 }) {
   const { fleetPrefill, setFleetPrefill, refreshState, pushToast } = useGameStore();
   const [selectedShips, setSelectedShips] = useState<UnitCounts>({});
@@ -161,8 +164,150 @@ export function FleetDispatchView({
     }
   }
 
+  async function recallFleet(fleetId: number) {
+    try {
+      await apiFetch(`/api/fleets/${fleetId}/recall`, { method: 'POST' });
+      pushToast('Fleet recalled.', 'info');
+      refreshState();
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    }
+  }
+
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <div className="space-y-6">
+      {/* Live Active Fleets in Flight */}
+      {state.fleets.length > 0 && (
+        <div className="hud-card rounded-2xl border border-cyan-500/35 bg-slate-900/80 p-4">
+          <div className="mb-3 flex items-center justify-between text-xs">
+            <h2 className="flex items-center gap-2 font-semibold uppercase tracking-wider text-cyan-300">
+              <Rocket className="h-4 w-4" /> Active Fleets in Flight ({state.fleets.length})
+            </h2>
+            <span className="text-[11px] text-slate-400">Live telemetry</span>
+          </div>
+          <div className="space-y-2.5">
+            {state.fleets.map((f) => {
+              const targetTime =
+                f.status === 'outbound'
+                  ? f.arrives_at
+                  : f.status === 'holding' && f.hold_until
+                    ? f.hold_until
+                    : f.return_at;
+              const segStart =
+                f.status === 'outbound'
+                  ? f.departed_at
+                  : f.status === 'holding'
+                    ? f.arrives_at
+                    : f.hold_until && f.hold_until > f.arrives_at
+                      ? f.hold_until
+                      : f.arrives_at;
+              const pct = Math.max(
+                2,
+                Math.min(98, ((now - segStart) / Math.max(1, targetTime - segStart)) * 100),
+              );
+              const isHostile =
+                f.mission_type === 'attack' ||
+                f.mission_type === 'acs_attack' ||
+                f.mission_type === 'moon_destruction';
+              const laneColor =
+                f.status === 'returning' || f.mission_type === 'acs_defend'
+                  ? 'bg-emerald-400'
+                  : isHostile
+                    ? 'bg-rose-400'
+                    : f.mission_type === 'recycle'
+                      ? 'bg-amber-400'
+                      : 'bg-cyan-400';
+              const fromLabel =
+                f.status === 'returning'
+                  ? `[${f.targetCoords.galaxy}:${f.targetCoords.system}:${f.targetCoords.position}]`
+                  : `[${f.originCoords.galaxy}:${f.originCoords.system}:${f.originCoords.position}]`;
+              const toLabel =
+                f.status === 'returning'
+                  ? `[${f.originCoords.galaxy}:${f.originCoords.system}:${f.originCoords.position}]`
+                  : `[${f.targetCoords.galaxy}:${f.targetCoords.system}:${f.targetCoords.position}]`;
+              const cargoTotal = (f.cargo.metal ?? 0) + (f.cargo.crystal ?? 0) + (f.cargo.deuterium ?? 0);
+
+              return (
+                <div
+                  key={f.id}
+                  className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/75 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-md px-2 py-0.5 font-semibold uppercase ${
+                          isHostile ? 'bg-rose-500/20 text-rose-300' : 'bg-cyan-500/15 text-cyan-300'
+                        }`}
+                      >
+                        {f.mission_type.replace('_', ' ')}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
+                          f.status === 'outbound'
+                            ? 'bg-amber-500/15 text-amber-300'
+                            : f.status === 'holding'
+                              ? 'bg-indigo-500/20 text-indigo-200'
+                              : 'bg-emerald-500/15 text-emerald-300'
+                        }`}
+                      >
+                        {f.status}
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {Object.entries(f.ships)
+                          .filter(([, cnt]) => cnt > 0)
+                          .map(([sid, cnt]) => (
+                            <span
+                              key={sid}
+                              className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                            >
+                              {GAME_OBJECTS_BY_ID[sid]?.name ?? sid} ×{cnt}
+                            </span>
+                          ))}
+                      </div>
+                      {cargoTotal > 0 && (
+                        <span className="font-mono text-[10px] text-amber-300">
+                          Cargo: {fmtNum(f.cargo.metal)}M / {fmtNum(f.cargo.crystal)}C / {fmtNum(f.cargo.deuterium)}D
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono font-bold text-cyan-200 tabular-nums">
+                        {fmtDuration(Math.max(0, (targetTime - now) / 1000))}
+                      </span>
+                      {(f.status === 'outbound' || f.status === 'holding') && (
+                        <button
+                          type="button"
+                          onClick={() => recallFleet(f.id)}
+                          className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                        >
+                          <RotateCcw className="h-3 w-3" /> Recall
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2.5 font-mono text-[10px] text-slate-400">
+                    <span>{fromLabel}</span>
+                    <div className="relative h-2 flex-1 rounded-full bg-slate-900">
+                      <div className="absolute inset-y-0 left-0 right-0 my-auto h-[1px] border-t border-dashed border-slate-700" />
+                      <div
+                        className={`absolute top-1/2 h-1 -translate-y-1/2 rounded-full opacity-50 transition-all duration-700 ${laneColor}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                      <span
+                        className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-md transition-all duration-700 ${laneColor}`}
+                        style={{ left: `${pct}%` }}
+                      />
+                    </div>
+                    <span className="text-slate-200">{toLabel}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-3">
       {/* Ship Selector */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 lg:col-span-2">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -538,6 +683,7 @@ export function FleetDispatchView({
         >
           <Rocket className="h-4 w-4" /> Launch Fleet
         </button>
+      </div>
       </div>
     </div>
   );
