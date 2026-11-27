@@ -302,6 +302,68 @@ export function initDatabase(): void {
       created_at INTEGER NOT NULL,
       FOREIGN KEY (creator_user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS daily_contracts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      day_key TEXT NOT NULL,
+      contract_type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      target INTEGER NOT NULL,
+      progress INTEGER NOT NULL DEFAULT 0,
+      reward_dm INTEGER NOT NULL DEFAULT 0,
+      reward_solaris INTEGER NOT NULL DEFAULT 0,
+      reward_artifacts INTEGER NOT NULL DEFAULT 0,
+      claimed INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS anomalies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      choices_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      outcome_text TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS flagships (
+      user_id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL DEFAULT 'INS Sovereign',
+      level INTEGER NOT NULL DEFAULT 1,
+      xp INTEGER NOT NULL DEFAULT 0,
+      modules_json TEXT NOT NULL DEFAULT '["graviton_cannon"]',
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS megastructures (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      planet_id INTEGER NOT NULL,
+      structure_type TEXT NOT NULL,
+      stage INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'idle',
+      completes_at INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(user_id, structure_type),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (planet_id) REFERENCES planets(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_diplomacy (
+      user_id INTEGER NOT NULL,
+      bot_id INTEGER NOT NULL,
+      reputation INTEGER NOT NULL DEFAULT 0,
+      stance TEXT NOT NULL DEFAULT 'neutral',
+      last_tribute_day TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, bot_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (bot_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   const existing = db.prepare('SELECT id FROM universe_settings WHERE id = 1').get();
@@ -342,6 +404,12 @@ export function initDatabase(): void {
   }
   if (!userCols.some((c) => c.name === 'breakthroughs_json')) {
     db.exec(`ALTER TABLE users ADD COLUMN breakthroughs_json TEXT NOT NULL DEFAULT '{}'`);
+  }
+  if (!userCols.some((c) => c.name === 'login_streak')) {
+    db.exec(`ALTER TABLE users ADD COLUMN login_streak INTEGER NOT NULL DEFAULT 1`);
+  }
+  if (!userCols.some((c) => c.name === 'last_login_day')) {
+    db.exec(`ALTER TABLE users ADD COLUMN last_login_day TEXT NOT NULL DEFAULT ''`);
   }
 
   // Safe schema migration: add union_id and hold_until columns to fleet_missions if missing

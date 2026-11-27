@@ -72,6 +72,22 @@ import {
   type PlanetRow,
   type UserRow,
 } from './engine.js';
+import {
+  FLAGSHIP_MODULES,
+  claimDailyContract,
+  ensureDailyContracts,
+  getAiDiplomacy,
+  getOrCreateFlagship,
+  getUserMegastructures,
+  incrementContractProgress,
+  performDiplomacyAction,
+  processMegastructures,
+  resolveAnomaly,
+  spawnAnomaly,
+  startMegastructureStage,
+  touchLoginStreak,
+  updateFlagship,
+} from './sovereign.js';
 
 initDatabase();
 recalculateHighscores();
@@ -157,7 +173,7 @@ fastify.get('/api/health', async () => {
   const fleetsCount = (db.prepare('SELECT COUNT(*) as c FROM fleet_missions').get() as { c: number }).c;
   return {
     ok: true,
-    version: '1.2.0',
+    version: '1.3.0',
     uptimeSeconds: Math.floor(process.uptime()),
     usersCount,
     planetsCount,
@@ -550,6 +566,7 @@ fastify.post('/api/planets/:id/build', async (req, reply) => {
     `INSERT INTO build_queue (planet_id, user_id, object_id, target_level, started_at, completes_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(planetId, user.id, objectId, targetLevel, startedAt, completesAt);
+  incrementContractProgress(user.id, 'build', 1);
 
   return { ok: true, startedAt, completesAt, targetLevel };
 });
@@ -775,6 +792,7 @@ fastify.post('/api/planets/:id/research', async (req, reply) => {
     `INSERT INTO research_queue (user_id, planet_id, object_id, target_level, started_at, completes_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(user.id, planetId, objectId, targetLevel, now, now + durSec * 1000);
+  incrementContractProgress(user.id, 'research', 1);
 
   return { ok: true, completesAt: now + durSec * 1000 };
 });
@@ -889,6 +907,7 @@ fastify.post('/api/planets/:id/units', async (req, reply) => {
     `INSERT INTO unit_queue (planet_id, user_id, object_id, quantity, remaining, unit_duration_ms, next_unit_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(planetId, user.id, objectId, qty, qty, unitDurMs, startBase + unitDurMs);
+  incrementContractProgress(user.id, 'units', qty);
 
   return { ok: true };
 });
@@ -1426,6 +1445,7 @@ fastify.post('/api/fleets/dispatch', async (req, reply) => {
     holdUntil,
   );
 
+  incrementContractProgress(user.id, 'fleet', 1);
   return { ok: true, arrivesAt, returnAt, fuel: flight.fuel, unionId };
 });
 
@@ -2963,6 +2983,116 @@ fastify.post('/api/admin/reset-universe', async (req, reply) => {
   return { ok: true };
 });
 
+// ===================== SOVEREIGN HUB (CONTRACTS, ANOMALIES, FLAGSHIP, MEGASTRUCTURES, DIPLOMACY) =====================
+fastify.get('/api/sovereign/overview', async (req) => {
+  const user = requireUser(req);
+  const now = Date.now();
+  const streak = touchLoginStreak(user.id, now);
+  const contracts = ensureDailyContracts(user.id, now);
+  const anomalies = db
+    .prepare('SELECT * FROM anomalies WHERE user_id = ? ORDER BY id DESC LIMIT 10')
+    .all(user.id) as {
+      id: number;
+      title: string;
+      prompt: string;
+      choices_json: string;
+      status: string;
+      outcome_text: string;
+      created_at: number;
+    }[];
+  const flagship = getOrCreateFlagship(user.id);
+  const megastructures = getUserMegastructures(user.id);
+  const diplomacy = getAiDiplomacy(user.id);
+
+  return {
+    streak,
+    contracts,
+    anomalies: anomalies.map((a) => ({
+      id: a.id,
+      title: a.title,
+      prompt: a.prompt,
+      choices: JSON.parse(a.choices_json),
+      status: a.status,
+      outcomeText: a.outcome_text,
+      createdAt: a.created_at,
+    })),
+    flagship,
+    flagshipModules: FLAGSHIP_MODULES,
+    megastructures,
+    diplomacy,
+  };
+});
+
+fastify.post('/api/sovereign/contracts/:id/claim', async (req, reply) => {
+  const user = requireUser(req);
+  const id = Number((req.params as { id: string }).id);
+  const { planetId } = req.body as { planetId: number };
+  try {
+    const res = claimDailyContract(user.id, id, planetId);
+    notifyUser(user.id, 'state:update');
+    return { ok: true, ...res };
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
+});
+
+fastify.post('/api/sovereign/anomalies/scan', async (req, reply) => {
+  const user = requireUser(req);
+  const anomaly = spawnAnomaly(user.id);
+  if (!anomaly) {
+    return reply.code(400).send({ error: 'Resolve existing pending anomalies first (max 3 active).' });
+  }
+  return { ok: true };
+});
+
+fastify.post('/api/sovereign/anomalies/:id/resolve', async (req, reply) => {
+  const user = requireUser(req);
+  const id = Number((req.params as { id: string }).id);
+  const { choiceId, planetId } = req.body as { choiceId: string; planetId: number };
+  try {
+    const res = resolveAnomaly(user.id, id, choiceId, planetId);
+    notifyUser(user.id, 'state:update');
+    return { ok: true, ...res };
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
+});
+
+fastify.post('/api/sovereign/flagship', async (req) => {
+  const user = requireUser(req);
+  const { name, modules } = req.body as { name?: string; modules?: string[] };
+  const flagship = updateFlagship(user.id, name, modules);
+  return { ok: true, flagship };
+});
+
+fastify.post('/api/sovereign/megastructures/start', async (req, reply) => {
+  const user = requireUser(req);
+  const { planetId, structureType } = req.body as { planetId: number; structureType: string };
+  try {
+    const res = startMegastructureStage(user.id, planetId, structureType);
+    notifyUser(user.id, 'state:update');
+    return res;
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
+});
+
+fastify.post('/api/sovereign/diplomacy/:botId', async (req, reply) => {
+  const user = requireUser(req);
+  const botId = Number((req.params as { botId: string }).botId);
+  const { action, planetId } = req.body as {
+    action: 'gift' | 'pact' | 'taunt' | 'tribute';
+    planetId: number;
+  };
+  try {
+    const res = performDiplomacyAction(user.id, botId, action, planetId);
+    notifyUser(user.id, 'state:update');
+    return { ok: true, ...res };
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
+});
+
 // ===================== ONLINE PRESENCE & DIRECT MESSAGES =====================
 fastify.get('/api/presence', async (req) => {
   requireUser(req);
@@ -3030,6 +3160,7 @@ setInterval(() => {
     processFleetMissions(now);
     processSupplyRoutes(now);
     processGalacticEvents(now);
+    processMegastructures(now);
   } catch (err) {
     console.error('Tick error:', err);
   }

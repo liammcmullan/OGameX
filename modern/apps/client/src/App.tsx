@@ -6,6 +6,7 @@ import {
   Bell,
   BellOff,
   Building2,
+  Crown,
   Flame,
   FlaskConical,
   GitBranch,
@@ -48,6 +49,7 @@ import {
   SimulatorView,
 } from './components/OperationsViews';
 import { AdminView, HighscoresChatView, MessagesView } from './components/SocialAdminViews';
+import { SovereignHubView } from './components/SovereignViews';
 import { StarfieldCanvas } from './components/StarfieldCanvas';
 import { TechTreeModal } from './components/TechTreeModal';
 import { UtilitiesView } from './components/UtilitiesView';
@@ -198,6 +200,7 @@ export function App() {
 
   const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'sovereign', label: 'Sovereign Hub', icon: Crown },
     { id: 'resources', label: 'Resources', icon: Pickaxe },
     { id: 'facilities', label: 'Facilities', icon: Building2 },
     { id: 'research', label: 'Research', icon: FlaskConical },
@@ -563,6 +566,7 @@ export function App() {
           {/* Active View */}
           <main key={activeTab} className="view-fade-in min-w-0 flex-1">
             {activeTab === 'overview' && <OverviewView state={state} planet={planet} now={now} />}
+            {activeTab === 'sovereign' && <SovereignHubView state={state} planet={planet} now={now} />}
             {activeTab === 'resources' && (
               <UpgradeGridView
                 category="resource"

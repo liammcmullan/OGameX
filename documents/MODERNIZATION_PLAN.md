@@ -198,10 +198,10 @@ Classic OGame assumes hundreds of concurrent human players. On a private `devbox
 
 ---
 
-## 9. Implementation Status & Changelog (Current: `v1.2.0`)
+## 9. Implementation Status & Changelog (Current: `v1.3.0`)
 
 > **Live Web App:** `http://192.168.1.234:5184` · **API Health:** `http://192.168.1.234:3004/api/health` · **Dashboard:** `http://192.168.1.234:5180`  
-> **Release Status:** **`v1.2.0` Deep Economy & Empire Progression** — Solaris Alloy (hot-orbit specialization), Ancient Artifacts & Breakthrough Lab, and Colonist Population & Planetary Specializations running natively on DevBox 3.
+> **Release Status:** **`v1.3.0` The Sovereign Expansion** — Daily Contracts & Streaks, Interactive Deep-Space Anomalies, Customizable Empire Flagship, 3 Galactic Megastructures, and AI Diplomacy & Trade Pacts running natively on DevBox 3.
 
 ### Completed Milestones
 - [x] **Core Foundation (`v0.1.0`):** Native TypeScript monorepo (`modern/packages/game-core`, `apps/server`, `apps/client`) running on `devbox3` via PM2 (`:5184` web, `:3004` API/WS), SQLite persistence, authentic OGameX formulas, 6-round combat engine, Monte Carlo simulator, 7 fleet missions, 6 seeded AI Bot Empires, and standard **About** modal (`Version`, `Build Date`, `A LIam's HomeLab App`).
@@ -257,3 +257,9 @@ Classic OGame assumes hundreds of concurrent human players. On a private `devbox
   - **Solaris Alloy (Hot-Orbit Resource):** Added **Thermal Core Extractor** (up to `2.5×` output on scorching inner worlds) & **Solaris Containment Vault** with live top-bar `S:` ticker + storage fill bar and custom `.webp` artwork.
   - **Ancient Artifacts & Artifact Lab:** Exploration-only resource recovered from **Expeditions**, **Pirate Bosses (+3)**, and **Imperial Directives (+1)**, spent on 5 permanent Lv.1–5 Empire Breakthroughs (*Overclocked Reactors*, *Hyper-Alloy Hulls*, *Subspace Slipstream*, *Quantum Assembly*, *Xenobiology Archive*).
   - **Colonists & Planetary Specialization:** Added **Habitat Dome** (`+15,000` capacity/lv), live population growth, Workforce Speed bonus (`+1%` per 10k colonists, up to `+25%`), and 1-click **Planetary Specializations** (*Balanced*, *Mining World*, *Research Hub*, *Fortress World*) on Overview.
+- [x] **`v1.3.0` The Sovereign Expansion — Daily Replayability & Endgame Progression:**
+  - **Daily Command Contracts & 7-Day Streak:** 3 rotating daily contracts paying DM, Solaris Alloy, and Ancient Artifacts with escalating streak multipliers.
+  - **Interactive Deep-Space Anomaly Encounters:** Multi-choice sci-fi anomaly events (Low/Medium/High risk) yielding Artifacts, Solaris, DM, and Flagship XP.
+  - **Customizable Empire Flagship (`INS Sovereign`):** Renameable RPG-style flagship that gains XP, levels up, and slots up to 3 swappable tactical modules (with custom `.webp` art).
+  - **Galactic Megastructures:** 3 multi-stage wonders (**Dyson Swarm**, **Hyper-Relay Spire**, **Aegis Orbital Citadel**) built with Metal, Crystal, Deuterium & Solaris Alloy (each with custom `.webp` art).
+  - **AI Diplomacy & Trade Pacts:** Reputation & stance system (*Hostile / Neutral / Friendly / Trade Pact*) with AI empires featuring Diplomatic Gifts, Non-Aggression Trade Pacts, Daily Tributes, and Taunts.

@@ -190,6 +190,7 @@ export type NavTab =
   | 'events'
   | 'directives'
   | 'artifacts'
+  | 'sovereign'
   | 'moons'
   | 'classes'
   | 'merchant'
