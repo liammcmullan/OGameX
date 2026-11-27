@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import type {
+  ArtifactBreakthroughs,
   BuildingLevels,
   CharacterClassId,
   Coordinates,
   MissionType,
+  PlanetSpecialization,
   ProductionBreakdown,
   ProductionPercentages,
   Resources,
@@ -68,6 +70,11 @@ export interface PlanetData {
   maxFields: number;
   usedFields: number;
   resources: Resources;
+  population?: number;
+  maxPopulation?: number;
+  populationGrowthPerHour?: number;
+  workforceBonus?: number;
+  specialization?: PlanetSpecialization;
   buildings: BuildingLevels;
   ships: UnitCounts;
   defenses: UnitCounts;
@@ -152,6 +159,8 @@ export interface GameStateData {
     activeTitle?: string;
     isAdmin: boolean;
     darkMatter: number;
+    artifacts?: number;
+    breakthroughs?: ArtifactBreakthroughs;
     techs: TechLevels;
     scoreEconomy: number;
     scoreResearch: number;
@@ -180,6 +189,7 @@ export type NavTab =
   | 'galaxy'
   | 'events'
   | 'directives'
+  | 'artifacts'
   | 'moons'
   | 'classes'
   | 'merchant'

@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
-import { GAME_OBJECTS_BY_ID, type UnitCounts } from '@ogamex/game-core';
 import {
+  ARTIFACT_BREAKTHROUGHS,
+  GAME_OBJECTS_BY_ID,
+  getBreakthroughCost,
+  type ArtifactBreakthroughs,
+  type UnitCounts,
+} from '@ogamex/game-core';
+import {
+  Atom,
   Award,
   CheckCircle2,
   Clock,
@@ -524,6 +531,103 @@ export function DirectivesView() {
                   </button>
                 ) : (
                   <span className="text-[11px] text-slate-500">In Progress</span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function ArtifactLabView({ state }: { state: GameStateData }) {
+  const { pushToast, refreshState } = useGameStore();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const artifacts = state.user.artifacts ?? 0;
+  const breakthroughs: ArtifactBreakthroughs = state.user.breakthroughs ?? {};
+
+  async function unlock(breakthroughId: keyof ArtifactBreakthroughs) {
+    setBusyId(breakthroughId);
+    try {
+      const res = await apiFetch<{ level: number }>('/api/artifacts/breakthrough', {
+        method: 'POST',
+        body: { breakthroughId },
+      });
+      pushToast(`Breakthrough upgraded to Lv.${res.level}!`, 'success');
+      refreshState();
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="hud-card rounded-2xl border border-fuchsia-500/35 bg-gradient-to-br from-slate-900/90 via-slate-900/80 to-fuchsia-950/35 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-white">
+              <Atom className="h-5 w-5 text-fuchsia-400" /> Ancient Artifact Lab
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Ancient Artifacts cannot be mined — recover them from Deep-Space Expeditions (Slot 16),
+              Pirate Boss victories (+3), and Imperial Directives (+1) to unlock permanent empire breakthroughs.
+            </p>
+          </div>
+          <div className="rounded-xl border border-fuchsia-500/40 bg-slate-950/80 px-4 py-2 text-center">
+            <div className="text-[10px] uppercase text-slate-400">Available Artifacts</div>
+            <div className="font-mono text-lg font-bold text-fuchsia-300">{fmtNum(artifacts)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {ARTIFACT_BREAKTHROUGHS.map((b) => {
+          const lvl = breakthroughs[b.id] ?? 0;
+          const maxed = lvl >= b.maxLevel;
+          const cost = getBreakthroughCost(b, lvl);
+          const canAfford = artifacts >= cost;
+
+          return (
+            <div
+              key={b.id}
+              className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-4 backdrop-blur-sm"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-white">{b.name}</h3>
+                  <span className="rounded-lg bg-fuchsia-500/15 px-2 py-0.5 font-mono text-xs font-semibold text-fuchsia-300">
+                    Lv.{lvl} / {b.maxLevel}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{b.description}</p>
+                <div className="mt-3 flex gap-1.5">
+                  {Array.from({ length: b.maxLevel }, (_, i) => (
+                    <span
+                      key={i}
+                      className={`h-1.5 flex-1 rounded-full ${
+                        i < lvl ? 'bg-fuchsia-400' : 'bg-slate-800'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between">
+                <span className="font-mono text-xs text-fuchsia-200">
+                  {maxed ? 'MAX LEVEL' : `Cost: ${cost} Artifacts`}
+                </span>
+                {!maxed && (
+                  <button
+                    type="button"
+                    disabled={!canAfford || busyId === b.id}
+                    onClick={() => unlock(b.id)}
+                    className="rounded-xl bg-fuchsia-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-fuchsia-500 disabled:bg-slate-800 disabled:text-slate-500"
+                  >
+                    {busyId === b.id ? 'Synthesizing...' : lvl === 0 ? 'Unlock Lv.1' : `Upgrade Lv.${lvl + 1}`}
+                  </button>
                 )}
               </div>
             </div>

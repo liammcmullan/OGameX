@@ -7,15 +7,19 @@ import {
   getBuildingDurationSeconds,
   getMaxFleetSlots,
   getMaxPlanets,
+  getMaxPopulation,
+  getPopulationGrowthPerHour,
   getResearchDurationSeconds,
   getSpaceDockRepairRate,
   getUnitDurationSeconds,
   getUpgradeCost,
   runBattle,
+  type ArtifactBreakthroughs,
   type BuildingLevels,
   type CharacterClassId,
   type Coordinates,
   type MissionType,
+  type PlanetSpecialization,
   type Resources,
   type TechLevels,
   type UnitCounts,
@@ -34,6 +38,9 @@ export interface PlanetRow {
   metal: number;
   crystal: number;
   deuterium: number;
+  solaris?: number;
+  population?: number;
+  specialization?: string;
   buildings_json: string;
   ships_json: string;
   defenses_json: string;
@@ -47,6 +54,8 @@ export interface UserRow {
   character_class?: string;
   active_title?: string;
   bosses_defeated?: number;
+  artifacts?: number;
+  breakthroughs_json?: string;
   is_admin: number;
   is_bot: number;
   bot_personality: string | null;
@@ -88,14 +97,20 @@ export function syncPlanetResources(planetId: number, now = Date.now()): PlanetR
   const elapsedSec = Math.max(0, (now - planet.last_updated_ms) / 1000);
   if (elapsedSec < 0.2) return planet;
 
-  const user = db.prepare('SELECT techs_json, character_class FROM users WHERE id = ?').get(planet.user_id) as
-    | { techs_json: string; character_class?: string }
+  const user = db
+    .prepare('SELECT techs_json, character_class, breakthroughs_json FROM users WHERE id = ?')
+    .get(planet.user_id) as
+    | { techs_json: string; character_class?: string; breakthroughs_json?: string }
     | undefined;
   const techs: TechLevels = user ? JSON.parse(user.techs_json) : {};
   const charClass = (user?.character_class ?? 'none') as CharacterClassId;
+  const breakthroughs: ArtifactBreakthroughs = user?.breakthroughs_json
+    ? JSON.parse(user.breakthroughs_json)
+    : {};
   const buildings: BuildingLevels = JSON.parse(planet.buildings_json);
   const ships: UnitCounts = JSON.parse(planet.ships_json);
   const pct = planet.production_pct_json ? JSON.parse(planet.production_pct_json) : undefined;
+  const spec = (planet.specialization ?? 'balanced') as PlanetSpecialization;
   const settings = getUniverseSettings();
 
   const flareMult = hasActiveSolarFlare(now) ? 1.35 : 1.0;
@@ -108,6 +123,8 @@ export function syncPlanetResources(planetId: number, now = Date.now()): PlanetR
     pct,
     charClass,
     ships.crawler ?? 0,
+    spec,
+    breakthroughs,
   );
 
   const hours = elapsedSec / 3600;
@@ -123,16 +140,32 @@ export function syncPlanetResources(planetId: number, now = Date.now()): PlanetR
     planet.deuterium >= prod.storageCapacity.deuterium
       ? planet.deuterium
       : Math.min(prod.storageCapacity.deuterium, planet.deuterium + prod.deuteriumPerHour * hours);
+  const curSolaris = planet.solaris ?? 0;
+  const nextSolaris =
+    curSolaris >= prod.storageCapacity.solaris
+      ? curSolaris
+      : Math.min(prod.storageCapacity.solaris, curSolaris + prod.solarisPerHour * hours);
+  const maxPop = getMaxPopulation(buildings.habitat_dome ?? 0);
+  const growthPerHr = getPopulationGrowthPerHour(
+    buildings.habitat_dome ?? 0,
+    settings.economySpeed,
+    spec,
+    breakthroughs.xenobiology_archive ?? 0,
+  );
+  const curPop = planet.population ?? 2500;
+  const nextPop = Math.min(maxPop, curPop + growthPerHr * hours);
 
   db.prepare(
-    'UPDATE planets SET metal = ?, crystal = ?, deuterium = ?, last_updated_ms = ? WHERE id = ?',
-  ).run(nextMetal, nextCrystal, nextDeut, now, planetId);
+    'UPDATE planets SET metal = ?, crystal = ?, deuterium = ?, solaris = ?, population = ?, last_updated_ms = ? WHERE id = ?',
+  ).run(nextMetal, nextCrystal, nextDeut, nextSolaris, nextPop, now, planetId);
 
   return {
     ...planet,
     metal: nextMetal,
     crystal: nextCrystal,
     deuterium: nextDeut,
+    solaris: nextSolaris,
+    population: nextPop,
     last_updated_ms: now,
   };
 }
@@ -534,10 +567,10 @@ export function processFleetMissions(now = Date.now()): void {
         // Gather all attacking fleets (single fleet OR all members of an ACS Union)
         const unionFleets = m.union_id
           ? (db
-              .prepare(
-                `SELECT * FROM fleet_missions WHERE union_id = ? AND status = 'outbound' ORDER BY id ASC`,
-              )
-              .all(m.union_id) as typeof arrivedOutbound)
+            .prepare(
+              `SELECT * FROM fleet_missions WHERE union_id = ? AND status = 'outbound' ORDER BY id ASC`,
+            )
+            .all(m.union_id) as typeof arrivedOutbound)
           : [m];
         for (const uf of unionFleets) processedFleetIds.add(uf.id);
 
@@ -793,11 +826,9 @@ export function processFleetMissions(now = Date.now()): void {
             if (lostFleet) {
               fleetObliteratedByGraviton = true;
             }
-            moonDestructionNote = ` [MOON DESTRUCTION (${moonDestroyChance}% chance): ${
-              destroyedMoon ? `MOON ${targetMoon.name} DESTROYED!` : 'Moon survived the graviton shockwave.'
-            } Backfire (${deathstarLossChance}%): ${
-              lostFleet ? 'Graviton backlash annihilated the attacking Deathstar fleet!' : 'Attacking fleet escaped intact.'
-            }]`;
+            moonDestructionNote = ` [MOON DESTRUCTION (${moonDestroyChance}% chance): ${destroyedMoon ? `MOON ${targetMoon.name} DESTROYED!` : 'Moon survived the graviton shockwave.'
+              } Backfire (${deathstarLossChance}%): ${lostFleet ? 'Graviton backlash annihilated the attacking Deathstar fleet!' : 'Attacking fleet escaped intact.'
+              }]`;
           }
         }
 
@@ -809,13 +840,12 @@ export function processFleetMissions(now = Date.now()): void {
             : unionFleets.length > 1
               ? 'ACS Joint Combat'
               : 'Combat';
-        const reportSubject = `${missionTag} Report ${coordStr} — ${
-          battle.winner === 'attacker'
-            ? 'Attacker Victory'
-            : battle.winner === 'defender'
-              ? 'Defender Victory'
-              : 'Draw'
-        }`;
+        const reportSubject = `${missionTag} Report ${coordStr} — ${battle.winner === 'attacker'
+          ? 'Attacker Victory'
+          : battle.winner === 'defender'
+            ? 'Defender Victory'
+            : 'Draw'
+          }`;
         const reportSummary = `${atkLabel} attacked ${defLabel} at ${synced.name} ${coordStr}. Loot: ${battle.loot.metal} M, ${battle.loot.crystal} C, ${battle.loot.deuterium} D. Debris: ${battle.debris.metal} M, ${battle.debris.crystal} C.${moonDestructionNote}`;
 
         const reportPayload = {
@@ -967,15 +997,17 @@ export function processFleetMissions(now = Date.now()): void {
         );
       } else if (roll < 0.65) {
         const dmGain = Math.floor((250 + Math.random() * 750) * expMult);
-        db.prepare('UPDATE users SET dark_matter = dark_matter + ? WHERE id = ?').run(
-          dmGain,
-          m.user_id,
-        );
+        const artGain = Math.random() < 0.6 ? (Math.random() < 0.3 ? 2 : 1) : 0;
+        db.prepare(
+          'UPDATE users SET dark_matter = dark_matter + ?, artifacts = COALESCE(artifacts, 0) + ? WHERE id = ?',
+        ).run(dmGain, artGain, m.user_id);
         sendMessage(
           m.user_id,
           'expedition',
-          `Dark Matter Anomaly ${coordStr}`,
-          `Your science officers harvested ${dmGain} Dark Matter from a subspace anomaly!`,
+          `Dark Matter & Artifact Anomaly ${coordStr}`,
+          `Your science officers harvested ${dmGain} Dark Matter${
+            artGain > 0 ? ` and recovered ${artGain} Ancient Artifact${artGain > 1 ? 's' : ''}` : ''
+          } from a subspace anomaly!`,
         );
       } else if (roll < 0.82) {
         const bonusShips = Math.floor((2 + Math.random() * 6) * expMult);
@@ -1879,7 +1911,7 @@ export function engagePirateBoss(
       planet.id,
     );
     db.prepare(
-      'UPDATE users SET dark_matter = dark_matter + ?, bosses_defeated = COALESCE(bosses_defeated, 0) + 1 WHERE id = ?',
+      'UPDATE users SET dark_matter = dark_matter + ?, artifacts = COALESCE(artifacts, 0) + 3, bosses_defeated = COALESCE(bosses_defeated, 0) + 1 WHERE id = ?',
     ).run(rewardDm, user.id);
     db.prepare(`UPDATE galactic_events SET status = 'completed', winner_username = ? WHERE id = ?`).run(
       user.username,

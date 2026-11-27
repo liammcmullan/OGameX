@@ -9,27 +9,34 @@ interface WsClient {
   on(event: string, listener: () => void): void;
 }
 import {
+  ARTIFACT_BREAKTHROUGHS,
   DEFAULT_PRODUCTION_PERCENTAGES,
   GAME_OBJECTS_BY_ID,
   calculateFleetFlight,
   calculateProduction,
   checkRequirements,
+  getBreakthroughCost,
   getBuildingDurationSeconds,
   getDarkMatterPerHour,
   getEffectiveResearchLabLevel,
   getEnergyRequirement,
   getMaxFleetSlots,
+  getMaxPopulation,
   getMaxSupplyRoutes,
   getPlanetTempRange,
+  getPopulationGrowthPerHour,
   getResearchDurationSeconds,
   getUnitBatchCost,
   getUnitDurationSeconds,
   getUpgradeCost,
+  getWorkforceBonus,
   simulateBattleBatch,
+  type ArtifactBreakthroughs,
   type BuildingLevels,
   type CharacterClassId,
   type Coordinates,
   type MissionType,
+  type PlanetSpecialization,
   type ProductionPercentages,
   type Resources,
   type TechLevels,
@@ -150,7 +157,7 @@ fastify.get('/api/health', async () => {
   const fleetsCount = (db.prepare('SELECT COUNT(*) as c FROM fleet_missions').get() as { c: number }).c;
   return {
     ok: true,
-    version: '1.1.0',
+    version: '1.2.0',
     uptimeSeconds: Math.floor(process.uptime()),
     usersCount,
     planetsCount,
@@ -252,6 +259,10 @@ fastify.get('/api/state', async (req) => {
       ...(synced.production_pct_json ? JSON.parse(synced.production_pct_json) : {}),
     };
     const flareMult = hasActiveSolarFlare(now) ? 1.35 : 1.0;
+    const spec = (synced.specialization ?? 'balanced') as PlanetSpecialization;
+    const breakthroughs: ArtifactBreakthroughs = freshUser.breakthroughs_json
+      ? JSON.parse(freshUser.breakthroughs_json)
+      : {};
     const production = calculateProduction(
       buildings,
       techs,
@@ -261,7 +272,18 @@ fastify.get('/api/state', async (req) => {
       productionPct,
       charClass,
       ships.crawler ?? 0,
+      spec,
+      breakthroughs,
     );
+    const population = Math.floor(synced.population ?? 2500);
+    const maxPopulation = getMaxPopulation(buildings.habitat_dome ?? 0);
+    const populationGrowthPerHour = getPopulationGrowthPerHour(
+      buildings.habitat_dome ?? 0,
+      settings.economySpeed,
+      spec,
+      breakthroughs.xenobiology_archive ?? 0,
+    );
+    const workforceBonus = getWorkforceBonus(population);
     const wfRow = db
       .prepare('SELECT * FROM wreck_fields WHERE planet_id = ?')
       .get(p.id) as
@@ -291,7 +313,13 @@ fastify.get('/api/state', async (req) => {
         metal: synced.metal,
         crystal: synced.crystal,
         deuterium: synced.deuterium,
+        solaris: synced.solaris ?? 0,
       },
+      population,
+      maxPopulation,
+      populationGrowthPerHour,
+      workforceBonus,
+      specialization: spec,
       buildings,
       ships,
       defenses,
@@ -415,6 +443,8 @@ fastify.get('/api/state', async (req) => {
       activeTitle: freshUser.active_title ?? '',
       isAdmin: freshUser.is_admin === 1,
       darkMatter: freshUser.dark_matter,
+      artifacts: freshUser.artifacts ?? 0,
+      breakthroughs: freshUser.breakthroughs_json ? JSON.parse(freshUser.breakthroughs_json) : {},
       techs,
       scoreEconomy: freshUser.score_economy,
       scoreResearch: freshUser.score_research,
@@ -2732,7 +2762,9 @@ fastify.post('/api/directives/:id/claim', async (req, reply) => {
     directiveId,
     Date.now(),
   );
-  db.prepare('UPDATE users SET dark_matter = dark_matter + ? WHERE id = ?').run(target.rewardDm, user.id);
+  db.prepare(
+    'UPDATE users SET dark_matter = dark_matter + ?, artifacts = COALESCE(artifacts, 0) + 1 WHERE id = ?',
+  ).run(target.rewardDm, user.id);
   notifyUser(user.id, 'state:update');
   return { ok: true, rewardDm: target.rewardDm, titleReward: target.titleReward };
 });
@@ -2788,13 +2820,67 @@ fastify.post('/api/admin/grant', async (req, reply) => {
   };
   const p = syncPlanetResources(planetId, Date.now());
   if (!p) return reply.code(404).send({ error: 'Planet not found.' });
-  db.prepare('UPDATE planets SET metal = ?, crystal = ?, deuterium = ? WHERE id = ?').run(
+  db.prepare('UPDATE planets SET metal = ?, crystal = ?, deuterium = ?, solaris = COALESCE(solaris, 0) + 25000 WHERE id = ?').run(
     p.metal + (metal ?? 0),
     p.crystal + (crystal ?? 0),
     p.deuterium + (deuterium ?? 0),
     planetId,
   );
+  db.prepare('UPDATE users SET artifacts = COALESCE(artifacts, 0) + 10 WHERE id = ?').run(p.user_id);
   return { ok: true };
+});
+
+// ===================== PLANET SPECIALIZATION & ARTIFACT LAB =====================
+fastify.post('/api/planets/:id/specialization', async (req, reply) => {
+  const user = requireUser(req);
+  const planetId = Number((req.params as { id: string }).id);
+  const { specialization } = req.body as { specialization: PlanetSpecialization };
+  if (!['balanced', 'mining', 'research', 'fortress'].includes(specialization)) {
+    return reply.code(400).send({ error: 'Invalid specialization.' });
+  }
+  const planet = syncPlanetResources(planetId, Date.now());
+  if (!planet || planet.user_id !== user.id) {
+    return reply.code(404).send({ error: 'Planet not found.' });
+  }
+  if (specialization !== 'balanced' && (planet.population ?? 0) < 5000) {
+    return reply.code(400).send({
+      error: 'Planet Specialization requires at least 5,000 Colonists. Build a Habitat Dome to grow population!',
+    });
+  }
+  db.prepare('UPDATE planets SET specialization = ? WHERE id = ?').run(specialization, planetId);
+  notifyUser(user.id, 'state:update');
+  return { ok: true, specialization };
+});
+
+fastify.post('/api/artifacts/breakthrough', async (req, reply) => {
+  const user = requireUser(req);
+  const { breakthroughId } = req.body as { breakthroughId: keyof ArtifactBreakthroughs };
+  const def = ARTIFACT_BREAKTHROUGHS.find((b) => b.id === breakthroughId);
+  if (!def) return reply.code(404).send({ error: 'Breakthrough not found.' });
+
+  const current: ArtifactBreakthroughs = user.breakthroughs_json
+    ? JSON.parse(user.breakthroughs_json)
+    : {};
+  const curLvl = current[breakthroughId] ?? 0;
+  if (curLvl >= def.maxLevel) {
+    return reply.code(400).send({ error: `${def.name} is already at maximum level (${def.maxLevel}).` });
+  }
+  const cost = getBreakthroughCost(def, curLvl);
+  const avail = user.artifacts ?? 0;
+  if (avail < cost) {
+    return reply.code(400).send({
+      error: `Needs ${cost} Ancient Artifacts (you have ${avail}). Earn more via Expeditions, Pirate Bosses, and Directives!`,
+    });
+  }
+
+  current[breakthroughId] = curLvl + 1;
+  db.prepare('UPDATE users SET artifacts = COALESCE(artifacts, 0) - ?, breakthroughs_json = ? WHERE id = ?').run(
+    cost,
+    JSON.stringify(current),
+    user.id,
+  );
+  notifyUser(user.id, 'state:update');
+  return { ok: true, level: curLvl + 1, breakthroughs: current };
 });
 
 fastify.post('/api/admin/fast-forward', async (req, reply) => {

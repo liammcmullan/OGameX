@@ -1,9 +1,11 @@
 import { GAME_OBJECTS_BY_ID } from './objects.js';
 import type {
+  ArtifactBreakthroughs,
   BuildingLevels,
   CharacterClassId,
   Coordinates,
   GameObjectDef,
+  PlanetSpecialization,
   ProductionBreakdown,
   ProductionPercentages,
   Resources,
@@ -46,6 +48,7 @@ export function getUpgradeCost(objectId: string, targetLevel: number): Resources
     metal: Math.floor(def.baseCost.metal * mult),
     crystal: Math.floor(def.baseCost.crystal * mult),
     deuterium: Math.floor(def.baseCost.deuterium * mult),
+    solaris: Math.floor((def.baseCost.solaris ?? 0) * mult),
   };
 }
 
@@ -57,6 +60,7 @@ export function getUnitBatchCost(objectId: string, quantity: number): Resources 
     metal: def.baseCost.metal * qty,
     crystal: def.baseCost.crystal * qty,
     deuterium: def.baseCost.deuterium * qty,
+    solaris: (def.baseCost.solaris ?? 0) * qty,
   };
 }
 
@@ -74,10 +78,13 @@ export function calculateProduction(
   percentages?: Partial<ProductionPercentages>,
   characterClass: CharacterClassId = 'none',
   crawlers = 0,
+  specialization: PlanetSpecialization = 'balanced',
+  breakthroughs?: ArtifactBreakthroughs,
 ): ProductionBreakdown {
   const metalLvl = buildings.metal_mine ?? 0;
   const crystalLvl = buildings.crystal_mine ?? 0;
   const deutLvl = buildings.deuterium_synthesizer ?? 0;
+  const solarisLvl = buildings.solaris_extractor ?? 0;
   const solarLvl = buildings.solar_plant ?? 0;
   const fusionLvl = buildings.fusion_plant ?? 0;
 
@@ -111,10 +118,11 @@ export function calculateProduction(
   const metalEnergy = Math.ceil(10 * metalLvl * Math.pow(1.1, metalLvl) * metalPct);
   const crystalEnergy = Math.ceil(10 * crystalLvl * Math.pow(1.1, crystalLvl) * crystalPct);
   const deutEnergy = Math.ceil(20 * deutLvl * Math.pow(1.1, deutLvl) * deutPct);
+  const solarisEnergy = Math.ceil(18 * solarisLvl * Math.pow(1.1, solarisLvl));
   const maxEffectiveCrawlers = (metalLvl + crystalLvl + deutLvl) * 8;
   const activeCrawlers = Math.min(Math.max(0, Math.floor(crawlers)), maxEffectiveCrawlers);
   const crawlerEnergy = activeCrawlers * 50;
-  const energyConsumed = metalEnergy + crystalEnergy + deutEnergy + crawlerEnergy;
+  const energyConsumed = metalEnergy + crystalEnergy + deutEnergy + solarisEnergy + crawlerEnergy;
 
   const energyBalance = energyProduced - energyConsumed;
   const productionFactor =
@@ -125,6 +133,10 @@ export function calculateProduction(
         : Math.max(0, energyProduced / energyConsumed);
 
   const crawlerBonus = 1 + activeCrawlers * (characterClass === 'collector' ? 0.0003 : 0.0002);
+  const specMineMult =
+    specialization === 'mining' ? 1.15 : specialization === 'research' || specialization === 'fortress' ? 0.9 : 1.0;
+  const reactorMult = 1 + 0.06 * (breakthroughs?.overclocked_reactors ?? 0);
+  const globalMineMult = collectorMineBonus * crawlerBonus * specMineMult * reactorMult;
 
   // Base planetary income (scales with economy speed)
   const baseMetal = 30 * economySpeed;
@@ -138,8 +150,7 @@ export function calculateProduction(
     economySpeed *
     productionFactor *
     (1 + 0.01 * plasmaTech) *
-    collectorMineBonus *
-    crawlerBonus;
+    globalMineMult;
   const rawCrystal =
     20 *
     crystalLvl *
@@ -148,8 +159,7 @@ export function calculateProduction(
     economySpeed *
     productionFactor *
     (1 + 0.0066 * plasmaTech) *
-    collectorMineBonus *
-    crawlerBonus;
+    globalMineMult;
   const rawDeut =
     10 *
     deutLvl *
@@ -159,14 +169,26 @@ export function calculateProduction(
     economySpeed *
     productionFactor *
     (1 + 0.0033 * plasmaTech) *
-    collectorMineBonus *
-    crawlerBonus;
+    globalMineMult;
+
+  // Hot-orbit specialization: scorching inner worlds (tempAvg 200+) yield up to 2.5x Solaris Alloy!
+  const hotTempFactor = Math.max(0.25, 0.7 + tempAvg * 0.008);
+  const rawSolaris =
+    8 *
+    solarisLvl *
+    Math.pow(1.1, solarisLvl) *
+    hotTempFactor *
+    economySpeed *
+    productionFactor *
+    globalMineMult;
+
   const fusionDeutUse = Math.floor(10 * fusionLvl * Math.pow(1.1, fusionLvl) * fusionPct * economySpeed);
 
   return {
     metalPerHour: Math.floor(baseMetal + rawMetal),
     crystalPerHour: Math.floor(baseCrystal + rawCrystal),
     deuteriumPerHour: Math.floor(Math.max(0, rawDeut - fusionDeutUse)),
+    solarisPerHour: Math.floor(rawSolaris),
     energyProduced,
     energyConsumed,
     energyBalance,
@@ -175,6 +197,7 @@ export function calculateProduction(
       metal: getStorageCapacity(buildings.metal_store ?? 0),
       crystal: getStorageCapacity(buildings.crystal_store ?? 0),
       deuterium: getStorageCapacity(buildings.deuterium_store ?? 0),
+      solaris: Math.floor(5000 * Math.pow(2, buildings.solaris_vault ?? 0)),
     },
   };
 }
@@ -368,6 +391,77 @@ export function getMaxSupplyRoutes(logisticsTechLevel: number): number {
 
 export function getDarkMatterPerHour(synthesizerLevel: number): number {
   return Math.max(0, synthesizerLevel) * 5;
+}
+
+export function getMaxPopulation(habitatDomeLevel: number): number {
+  return 10000 + Math.max(0, habitatDomeLevel) * 15000;
+}
+
+export function getPopulationGrowthPerHour(
+  habitatDomeLevel: number,
+  economySpeed: number,
+  specialization: PlanetSpecialization = 'balanced',
+  xenobiologyLevel = 0,
+): number {
+  const base = 180 + Math.max(0, habitatDomeLevel) * 240;
+  const specMult = specialization === 'research' ? 1.15 : 1.0;
+  const xenoMult = 1 + 0.12 * Math.max(0, xenobiologyLevel);
+  return Math.floor(base * Math.max(1, economySpeed * 0.25) * specMult * xenoMult);
+}
+
+export function getWorkforceBonus(population: number): number {
+  // +1% Shipyard & Research efficiency per 10,000 colonists, up to +25%
+  return Math.min(0.25, Math.floor(Math.max(0, population) / 10000) * 0.01);
+}
+
+export interface ArtifactBreakthroughDef {
+  id: keyof ArtifactBreakthroughs;
+  name: string;
+  description: string;
+  maxLevel: number;
+  baseArtifactCost: number;
+}
+
+export const ARTIFACT_BREAKTHROUGHS: readonly ArtifactBreakthroughDef[] = [
+  {
+    id: 'overclocked_reactors',
+    name: 'Overclocked Reactors',
+    description: '+6% Metal, Crystal, Deuterium & Solaris production across all colonies per level.',
+    maxLevel: 5,
+    baseArtifactCost: 2,
+  },
+  {
+    id: 'hyper_alloy_hulls',
+    name: 'Hyper-Alloy Hulls',
+    description: '+1 effective Weapons, Shielding & Armour combat level across all fleets per level.',
+    maxLevel: 5,
+    baseArtifactCost: 2,
+  },
+  {
+    id: 'subspace_slipstream',
+    name: 'Subspace Slipstream',
+    description: '+8% flight speed across all ships per level.',
+    maxLevel: 5,
+    baseArtifactCost: 2,
+  },
+  {
+    id: 'quantum_assembly',
+    name: 'Quantum Assembly',
+    description: '-8% building & shipyard construction time across your empire per level.',
+    maxLevel: 5,
+    baseArtifactCost: 2,
+  },
+  {
+    id: 'xenobiology_archive',
+    name: 'Xenobiology Archive',
+    description: '+12% Colonist growth rate and +10% Research speed per level.',
+    maxLevel: 5,
+    baseArtifactCost: 2,
+  },
+];
+
+export function getBreakthroughCost(def: ArtifactBreakthroughDef, currentLevel: number): number {
+  return def.baseArtifactCost + currentLevel * 2;
 }
 
 export function getMaxFleetSlots(

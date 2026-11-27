@@ -14,9 +14,9 @@ import {
 
 describe('@ogamex/game-core formulas', () => {
   it('computes authentic OGame metal mine upgrade costs', () => {
-    expect(getUpgradeCost('metal_mine', 1)).toEqual({ metal: 60, crystal: 15, deuterium: 0 });
-    expect(getUpgradeCost('metal_mine', 2)).toEqual({ metal: 90, crystal: 22, deuterium: 0 });
-    expect(getUpgradeCost('metal_mine', 5)).toEqual({ metal: 303, crystal: 75, deuterium: 0 });
+    expect(getUpgradeCost('metal_mine', 1)).toEqual({ metal: 60, crystal: 15, deuterium: 0, solaris: 0 });
+    expect(getUpgradeCost('metal_mine', 2)).toEqual({ metal: 90, crystal: 22, deuterium: 0, solaris: 0 });
+    expect(getUpgradeCost('metal_mine', 5)).toEqual({ metal: 303, crystal: 75, deuterium: 0, solaris: 0 });
   });
 
   it('computes storage capacity scaling', () => {

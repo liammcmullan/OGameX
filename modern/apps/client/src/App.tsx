@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Atom,
   Award,
   Bell,
   BellOff,
@@ -39,7 +40,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { OverviewView, UnitBuildView, UpgradeGridView } from './components/CoreViews';
 import { AlliancesView, CharacterClassView, MerchantView, MoonsView } from './components/DeepMechanicsViews';
-import { DirectivesView, GalacticEventsView } from './components/EventsDirectivesViews';
+import { ArtifactLabView, DirectivesView, GalacticEventsView } from './components/EventsDirectivesViews';
 import {
   EmpireView,
   FleetDispatchView,
@@ -130,8 +131,10 @@ export function App() {
 
   // Live interpolated resources
   const liveResources = useMemo(() => {
-    if (!planet) return { metal: 0, crystal: 0, deuterium: 0 };
+    if (!planet) return { metal: 0, crystal: 0, deuterium: 0, solaris: 0 };
     const elapsedHrs = Math.max(0, (now - planet.lastUpdatedMs) / 3600000);
+    const curSol = planet.resources.solaris ?? 0;
+    const capSol = planet.production.storageCapacity.solaris ?? 5000;
     return {
       metal:
         planet.resources.metal >= planet.production.storageCapacity.metal
@@ -154,6 +157,10 @@ export function App() {
             planet.production.storageCapacity.deuterium,
             planet.resources.deuterium + planet.production.deuteriumPerHour * elapsedHrs,
           ),
+      solaris:
+        curSol >= capSol
+          ? curSol
+          : Math.min(capSol, curSol + (planet.production.solarisPerHour ?? 0) * elapsedHrs),
     };
   }, [planet, now]);
 
@@ -200,6 +207,7 @@ export function App() {
     { id: 'galaxy', label: 'Galaxy Map', icon: Globe2 },
     { id: 'events', label: 'Galactic Events', icon: Flame, badge: state.activeEvents?.length || undefined },
     { id: 'directives', label: 'Directives', icon: Medal },
+    { id: 'artifacts', label: 'Artifact Lab', icon: Atom, badge: state.user.artifacts || undefined },
     { id: 'moons', label: 'Moons', icon: Moon, badge: state.moons.length || undefined },
     { id: 'classes', label: 'Classes', icon: Award },
     { id: 'merchant', label: 'Merchant', icon: ArrowLeftRight },
@@ -278,6 +286,18 @@ export function App() {
                     rateCls: 'text-emerald-400',
                     barCls: 'bg-emerald-400',
                   },
+                  {
+                    key: 'solaris',
+                    short: 'S',
+                    label: 'Solaris Alloy',
+                    val: liveResources.solaris,
+                    perHour: planet.production.solarisPerHour ?? 0,
+                    cap: planet.production.storageCapacity.solaris ?? 5000,
+                    labelCls: 'text-amber-400',
+                    valCls: 'text-amber-200',
+                    rateCls: 'text-amber-400',
+                    barCls: 'bg-amber-400',
+                  },
                 ] as const
               ).map((r) => {
                 const pct = r.cap > 0 ? Math.min(100, (r.val / r.cap) * 100) : 0;
@@ -331,10 +351,19 @@ export function App() {
                   {fmtNum(planet.production.energyBalance)}
                 </strong>
               </div>
-              <div className="hidden items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-950/40 px-2.5 py-1 md:flex">
+              <div className="hidden items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-950/40 px-2.5 py-1 md:flex" title="Dark Matter">
                 <Sparkles className="h-3.5 w-3.5 text-indigo-300" />
                 <strong className="font-mono text-indigo-200">{fmtNum(state.user.darkMatter)}</strong>
               </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('artifacts')}
+                className="hidden items-center gap-1 rounded-lg border border-fuchsia-500/30 bg-fuchsia-950/40 px-2.5 py-1 hover:bg-fuchsia-900/40 lg:flex"
+                title="Ancient Artifacts (click to open Artifact Lab)"
+              >
+                <Atom className="h-3.5 w-3.5 text-fuchsia-300" />
+                <strong className="font-mono text-fuchsia-200">{fmtNum(state.user.artifacts ?? 0)}</strong>
+              </button>
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -583,6 +612,7 @@ export function App() {
             {activeTab === 'galaxy' && <GalaxyView state={state} planet={planet} />}
             {activeTab === 'events' && <GalacticEventsView state={state} planet={planet} now={now} />}
             {activeTab === 'directives' && <DirectivesView />}
+            {activeTab === 'artifacts' && <ArtifactLabView state={state} />}
             {activeTab === 'moons' && <MoonsView state={state} planet={planet} />}
             {activeTab === 'classes' && <CharacterClassView state={state} />}
             {activeTab === 'merchant' && <MerchantView state={state} planet={planet} />}

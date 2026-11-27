@@ -501,6 +501,68 @@ export function OverviewView({
         );
       })()}
 
+      {/* Colonists & Planetary Specialization */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 backdrop-blur-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+              Colony Population &amp; Specialization
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-300">
+              <span className="font-mono font-bold text-white">
+                {fmtNum(planet.population ?? 2500)} / {fmtNum(planet.maxPopulation ?? 10000)} Colonists
+              </span>
+              <span className="text-emerald-400">
+                +{fmtNum(planet.populationGrowthPerHour ?? 0)}/h
+              </span>
+              <span className="rounded bg-cyan-500/15 px-2 py-0.5 text-[11px] text-cyan-200">
+                +{Math.round((planet.workforceBonus ?? 0) * 100)}% Workforce Speed
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {(
+              [
+                ['balanced', 'Balanced', 'Standard output'],
+                ['mining', 'Mining World', '+15% All Mines & Solaris'],
+                ['research', 'Research Hub', '+20% Research & +15% Growth'],
+                ['fortress', 'Fortress World', '+20% Shipyard & Defense'],
+              ] as const
+            ).map(([id, label, tip]) => {
+              const active = (planet.specialization ?? 'balanced') === id;
+              const locked = id !== 'balanced' && (planet.population ?? 0) < 5000;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={locked}
+                  title={locked ? 'Requires 5,000 Colonists (build Habitat Dome)' : tip}
+                  onClick={async () => {
+                    try {
+                      await apiFetch(`/api/planets/${planet.id}/specialization`, {
+                        method: 'POST',
+                        body: { specialization: id },
+                      });
+                      pushToast(`${planet.name} designated as ${label}!`, 'success');
+                      refreshState();
+                    } catch (err) {
+                      pushToast((err as Error).message, 'error');
+                    }
+                  }}
+                  className={`rounded-xl px-3 py-1.5 text-[11px] font-medium transition ${
+                    active
+                      ? 'bg-cyan-500/25 font-semibold text-cyan-100 ring-1 ring-cyan-400/60'
+                      : 'bg-slate-950/75 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
       {/* Space Dock Wreck Field Banner */}
       {planet.wreckField && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-4 text-xs">

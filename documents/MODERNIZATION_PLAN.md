@@ -198,10 +198,10 @@ Classic OGame assumes hundreds of concurrent human players. On a private `devbox
 
 ---
 
-## 9. Implementation Status & Changelog (Current: `v1.1.0`)
+## 9. Implementation Status & Changelog (Current: `v1.2.0`)
 
 > **Live Web App:** `http://192.168.1.234:5184` · **API Health:** `http://192.168.1.234:3004/api/health` · **Dashboard:** `http://192.168.1.234:5180`  
-> **Release Status:** **`v1.1.0` Content & Social Expansion** — full classic OGame mechanics + original sci-fi facilities/techs + live multiplayer presence & DMs running natively on DevBox 3.
+> **Release Status:** **`v1.2.0` Deep Economy & Empire Progression** — Solaris Alloy (hot-orbit specialization), Ancient Artifacts & Breakthrough Lab, and Colonist Population & Planetary Specializations running natively on DevBox 3.
 
 ### Completed Milestones
 - [x] **Core Foundation (`v0.1.0`):** Native TypeScript monorepo (`modern/packages/game-core`, `apps/server`, `apps/client`) running on `devbox3` via PM2 (`:5184` web, `:3004` API/WS), SQLite persistence, authentic OGameX formulas, 6-round combat engine, Monte Carlo simulator, 7 fleet missions, 6 seeded AI Bot Empires, and standard **About** modal (`Version`, `Build Date`, `A LIam's HomeLab App`).
@@ -252,3 +252,8 @@ Classic OGame assumes hundreds of concurrent human players. On a private `devbox
   - **Multiplayer Presence & 1-on-1 DMs:** Real-time WebSocket `presence:update` online commander dots/pills + direct messaging with reply buttons.
   - **Sci-Fi Command Deck Visuals:** Animated Fleet Transit Bars, Living Planetary Orbital Diorama (orbiting Moon, Solar Satellites, Shield Dome, construction arc), Hyperspace Warp-Burst on colony switch, HUD corner brackets & energy shimmer, and Galactic Event SVG emblems.
   - **7 New Facilities, Researches & Units:** **Alliance Depot**, **Intergalactic Research Network**, **Graviton Technology** (Energy-gated), **Crawler** (planetary mining drone), **Quantum Fuel Refinery** (`-4%`/lv fuel discount), **Dark Matter Synthesizer** (`+5 DM/hr`/lv), and **Automated Logistics Tech** (`+2` supply routes & `+5%` cargo speed/lv).
+- [x] **`v1.2.0` Original Expansion — Solaris Alloy, Ancient Artifacts & Living Colonies:**
+  - **Storage Reorganized under Facilities:** Moved Metal Storage, Crystal Storage, and Deuterium Tank into **Facilities** so **Resources** stays focused on Extraction & Power.
+  - **Solaris Alloy (Hot-Orbit Resource):** Added **Thermal Core Extractor** (up to `2.5×` output on scorching inner worlds) & **Solaris Containment Vault** with live top-bar `S:` ticker + storage fill bar and custom `.webp` artwork.
+  - **Ancient Artifacts & Artifact Lab:** Exploration-only resource recovered from **Expeditions**, **Pirate Bosses (+3)**, and **Imperial Directives (+1)**, spent on 5 permanent Lv.1–5 Empire Breakthroughs (*Overclocked Reactors*, *Hyper-Alloy Hulls*, *Subspace Slipstream*, *Quantum Assembly*, *Xenobiology Archive*).
+  - **Colonists & Planetary Specialization:** Added **Habitat Dome** (`+15,000` capacity/lv), live population growth, Workforce Speed bonus (`+1%` per 10k colonists, up to `+25%`), and 1-click **Planetary Specializations** (*Balanced*, *Mining World*, *Research Hub*, *Fortress World*) on Overview.

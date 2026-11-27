@@ -18,6 +18,17 @@ export interface Resources {
   metal: number;
   crystal: number;
   deuterium: number;
+  solaris?: number;
+}
+
+export type PlanetSpecialization = 'balanced' | 'mining' | 'research' | 'fortress';
+
+export interface ArtifactBreakthroughs {
+  overclocked_reactors?: number;
+  hyper_alloy_hulls?: number;
+  subspace_slipstream?: number;
+  quantum_assembly?: number;
+  xenobiology_archive?: number;
 }
 
 export interface Coordinates {
@@ -103,11 +114,12 @@ export interface ProductionBreakdown {
   metalPerHour: number;
   crystalPerHour: number;
   deuteriumPerHour: number;
+  solarisPerHour: number;
   energyProduced: number;
   energyConsumed: number;
   energyBalance: number;
   productionFactor: number; // 0..1
-  storageCapacity: Resources;
+  storageCapacity: Resources & { solaris: number };
 }
 
 export type MissionType =

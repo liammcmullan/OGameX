@@ -311,13 +311,22 @@ export function initDatabase(): void {
     );
   }
 
-  // Safe schema migration: add production_pct_json column to planets if missing
+  // Safe schema migration: add production_pct_json, solaris, population, specialization columns to planets if missing
   const planetCols = db.prepare('PRAGMA table_info(planets)').all() as { name: string }[];
   if (!planetCols.some((c) => c.name === 'production_pct_json')) {
     db.exec(`ALTER TABLE planets ADD COLUMN production_pct_json TEXT NOT NULL DEFAULT '{}'`);
   }
+  if (!planetCols.some((c) => c.name === 'solaris')) {
+    db.exec(`ALTER TABLE planets ADD COLUMN solaris REAL NOT NULL DEFAULT 0`);
+  }
+  if (!planetCols.some((c) => c.name === 'population')) {
+    db.exec(`ALTER TABLE planets ADD COLUMN population REAL NOT NULL DEFAULT 2500`);
+  }
+  if (!planetCols.some((c) => c.name === 'specialization')) {
+    db.exec(`ALTER TABLE planets ADD COLUMN specialization TEXT NOT NULL DEFAULT 'balanced'`);
+  }
 
-  // Safe schema migration: add character_class, active_title, bosses_defeated columns to users if missing
+  // Safe schema migration: add character_class, active_title, bosses_defeated, artifacts, breakthroughs_json columns to users if missing
   const userCols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
   if (!userCols.some((c) => c.name === 'character_class')) {
     db.exec(`ALTER TABLE users ADD COLUMN character_class TEXT NOT NULL DEFAULT 'none'`);
@@ -327,6 +336,12 @@ export function initDatabase(): void {
   }
   if (!userCols.some((c) => c.name === 'bosses_defeated')) {
     db.exec(`ALTER TABLE users ADD COLUMN bosses_defeated INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!userCols.some((c) => c.name === 'artifacts')) {
+    db.exec(`ALTER TABLE users ADD COLUMN artifacts INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!userCols.some((c) => c.name === 'breakthroughs_json')) {
+    db.exec(`ALTER TABLE users ADD COLUMN breakthroughs_json TEXT NOT NULL DEFAULT '{}'`);
   }
 
   // Safe schema migration: add union_id and hold_until columns to fleet_missions if missing
