@@ -593,16 +593,28 @@ export function ArtifactLabView({ state }: { state: GameStateData }) {
           return (
             <div
               key={b.id}
-              className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-4 backdrop-blur-sm"
+              className="group flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-4 backdrop-blur-sm transition hover:border-fuchsia-500/40"
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-white">{b.name}</h3>
-                  <span className="rounded-lg bg-fuchsia-500/15 px-2 py-0.5 font-mono text-xs font-semibold text-fuchsia-300">
-                    Lv.{lvl} / {b.maxLevel}
-                  </span>
+                <div className="flex items-start gap-3.5">
+                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-fuchsia-500/35 bg-slate-950 shadow-lg shadow-fuchsia-950/40">
+                    <img
+                      src={`/assets/objects/artifact_${b.id}.webp`}
+                      alt={b.name}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white">{b.name}</h3>
+                      <span className="shrink-0 rounded-lg bg-fuchsia-500/15 px-2 py-0.5 font-mono text-xs font-semibold text-fuchsia-300">
+                        Lv.{lvl} / {b.maxLevel}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-400">{b.description}</p>
+                  </div>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{b.description}</p>
                 <div className="mt-3 flex gap-1.5">
                   {Array.from({ length: b.maxLevel }, (_, i) => (
                     <span
