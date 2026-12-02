@@ -743,44 +743,71 @@ export function OverviewView({
         </div>
       )}
 
-      {/* Incoming Hostile Alert */}
-      {state.incomingFleets.length > 0 && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-rose-300">
-              <AlertTriangle className="h-4 w-4" />
-              Incoming Foreign Fleets ({state.incomingFleets.length})
-            </div>
-            {flyableShipsCount > 0 && (
-              <button
-                type="button"
-                onClick={handleEmergencyFleetSave}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/60 hover:bg-rose-500"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Emergency Fleet Save ({fmtNum(flyableShipsCount)} ships)
-              </button>
-            )}
-          </div>
-          <div className="space-y-1.5 text-xs">
-            {state.incomingFleets.map((f) => (
+      {/* Incoming Foreign Fleets Alert */}
+      {state.incomingFleets.length > 0 && (() => {
+        const hasHostile = state.incomingFleets.some((f) =>
+          ['attack', 'acs_attack', 'moon_destruction'].includes(f.missionType),
+        );
+        return (
+          <div
+            className={`rounded-xl border p-4 ${
+              hasHostile
+                ? 'border-rose-500/40 bg-rose-950/30'
+                : 'border-amber-500/30 bg-amber-950/20'
+            }`}
+          >
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div
-                key={f.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-950/60 px-3 py-2"
+                className={`flex items-center gap-2 text-sm font-semibold ${
+                  hasHostile ? 'text-rose-300' : 'text-amber-300'
+                }`}
               >
-                <span>
-                  <strong className="text-rose-200">{f.senderName}</strong> ({f.missionType}) from [
-                  {f.originCoords.galaxy}:{f.originCoords.system}:{f.originCoords.position}] → [
-                  {f.targetCoords.galaxy}:{f.targetCoords.system}:{f.targetCoords.position}]
-                </span>
-                <span className="font-mono text-rose-300 tabular-nums">
-                  {fmtDuration((f.arrivesAt - now) / 1000)}
-                </span>
+                <AlertTriangle className="h-4 w-4" />
+                {hasHostile
+                  ? `Incoming Hostile Fleets (${state.incomingFleets.length})`
+                  : `Incoming Non-Hostile Foreign Fleets (${state.incomingFleets.length})`}
               </div>
-            ))}
+              {hasHostile && flyableShipsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleEmergencyFleetSave}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/60 hover:bg-rose-500"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Emergency Fleet Save ({fmtNum(flyableShipsCount)} ships)
+                </button>
+              )}
+            </div>
+            <div className="space-y-1.5 text-xs">
+              {state.incomingFleets.map((f) => {
+                const isHostile = ['attack', 'acs_attack', 'moon_destruction'].includes(f.missionType);
+                return (
+                  <div
+                    key={f.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-950/60 px-3 py-2"
+                  >
+                    <span>
+                      <strong className={isHostile ? 'text-rose-200' : 'text-amber-200'}>
+                        {f.senderName}
+                      </strong>{' '}
+                      <span className={isHostile ? 'text-rose-300' : 'text-slate-400'}>
+                        ({f.missionType === 'recycle' ? 'debris recycle — non-hostile' : f.missionType})
+                      </span>{' '}
+                      from [{f.originCoords.galaxy}:{f.originCoords.system}:{f.originCoords.position}] → [
+                      {f.targetCoords.galaxy}:{f.targetCoords.system}:{f.targetCoords.position}]
+                    </span>
+                    <span
+                      className={`font-mono tabular-nums ${isHostile ? 'text-rose-300' : 'text-amber-300'}`}
+                    >
+                      {fmtDuration((f.arrivesAt - now) / 1000)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Active Queues Grid */}
       <div className="grid gap-4 md:grid-cols-3">

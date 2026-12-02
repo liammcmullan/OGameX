@@ -1575,36 +1575,46 @@ export function runAiBotTick(now = Date.now()): { actionsTaken: number } {
         }
       }
 
-      // 5. Autonomous Debris Harvesting
+      // 5. Autonomous Debris Harvesting (max 1 outbound recycle fleet per bot per debris field)
       if ((ships.recycler ?? 0) >= 1 && Math.random() < 0.35) {
         const df = db
           .prepare('SELECT * FROM debris_fields WHERE galaxy = ? AND (metal + crystal) >= 5000 ORDER BY (metal + crystal) DESC LIMIT 1')
           .get(planet.galaxy) as { galaxy: number; system: number; position: number } | undefined;
         if (df) {
-          const sendRec = Math.min(ships.recycler, 3);
-          const originCoords = { galaxy: planet.galaxy, system: planet.system, position: planet.position };
           const targetCoords = { galaxy: df.galaxy, system: df.system, position: df.position };
-          const flight = calculateFleetFlight(originCoords, targetCoords, { recycler: sendRec }, techs, settings.fleetSpeed);
-          if (planet.deuterium >= flight.fuel) {
-            ships.recycler -= sendRec;
-            if (ships.recycler <= 0) delete ships.recycler;
-            db.prepare('UPDATE planets SET deuterium = ?, ships_json = ? WHERE id = ?').run(
-              planet.deuterium - flight.fuel,
-              JSON.stringify(ships),
-              planetId,
-            );
-            const arrivesAt = now + flight.durationSeconds * 1000;
-            db.prepare(
-              `INSERT INTO fleet_missions (user_id, origin_planet_id, origin_coords_json, target_coords_json, mission_type, ships_json, cargo_json, status, departed_at, arrives_at, return_at)
-               VALUES (?, ?, ?, ?, 'recycle', ?, '{"metal":0,"crystal":0,"deuterium":0}', 'outbound', ?, ?, ?)`,
-            ).run(bot.id, planetId, JSON.stringify(originCoords), JSON.stringify(targetCoords), JSON.stringify({ recycler: sendRec }), now, arrivesAt, arrivesAt + flight.durationSeconds * 1000);
-            actionsTaken++;
-            continue;
+          const targetJson = JSON.stringify(targetCoords);
+          const alreadyRecycling = db
+            .prepare(
+              `SELECT id FROM fleet_missions
+               WHERE user_id = ? AND mission_type = 'recycle' AND status = 'outbound' AND target_coords_json = ?
+               LIMIT 1`,
+            )
+            .get(bot.id, targetJson);
+          if (!alreadyRecycling) {
+            const sendRec = Math.min(ships.recycler, 3);
+            const originCoords = { galaxy: planet.galaxy, system: planet.system, position: planet.position };
+            const flight = calculateFleetFlight(originCoords, targetCoords, { recycler: sendRec }, techs, settings.fleetSpeed);
+            if (planet.deuterium >= flight.fuel) {
+              ships.recycler -= sendRec;
+              if (ships.recycler <= 0) delete ships.recycler;
+              db.prepare('UPDATE planets SET deuterium = ?, ships_json = ? WHERE id = ?').run(
+                planet.deuterium - flight.fuel,
+                JSON.stringify(ships),
+                planetId,
+              );
+              const arrivesAt = now + flight.durationSeconds * 1000;
+              db.prepare(
+                `INSERT INTO fleet_missions (user_id, origin_planet_id, origin_coords_json, target_coords_json, mission_type, ships_json, cargo_json, status, departed_at, arrives_at, return_at)
+                 VALUES (?, ?, ?, ?, 'recycle', ?, '{"metal":0,"crystal":0,"deuterium":0}', 'outbound', ?, ?, ?)`,
+              ).run(bot.id, planetId, JSON.stringify(originCoords), targetJson, JSON.stringify({ recycler: sendRec }), now, arrivesAt, arrivesAt + flight.durationSeconds * 1000);
+              actionsTaken++;
+              continue;
+            }
           }
         }
       }
 
-      // 6. Raider Espionage & Scaled Fair Raids (respects Beginner Protection)
+      // 6. Raider Espionage & Scaled Fair Raids (respects Beginner Protection & AI Diplomacy Pacts)
       if (bot.bot_personality === 'raider' && settings.aiAggression !== 'passive') {
         const probeChance = settings.aiAggression === 'aggressive' ? 0.14 : 0.05;
         const raidChance = settings.aiAggression === 'aggressive' ? 0.08 : 0.025;
@@ -1615,9 +1625,13 @@ export function runAiBotTick(now = Date.now()): { actionsTaken: number } {
             .prepare(
               `SELECT p.* FROM planets p JOIN users u ON u.id = p.user_id
                WHERE u.is_bot = 0 AND u.score_total >= ?
+                 AND NOT EXISTS (
+                   SELECT 1 FROM ai_diplomacy d
+                   WHERE d.user_id = u.id AND d.bot_id = ? AND d.stance = 'pact'
+                 )
                ORDER BY RANDOM() LIMIT 1`,
             )
-            .get(minScore) as PlanetRow | undefined;
+            .get(minScore, bot.id) as PlanetRow | undefined;
           if (targetPlanet) {
             const originCoords = { galaxy: planet.galaxy, system: planet.system, position: planet.position };
             const targetCoords = { galaxy: targetPlanet.galaxy, system: targetPlanet.system, position: targetPlanet.position };
@@ -1634,16 +1648,20 @@ export function runAiBotTick(now = Date.now()): { actionsTaken: number } {
             actionsTaken++;
           }
         } else if (Math.random() < raidChance) {
-          // Only raid human players above Beginner Protection and at least 35% of bot's score
+          // Only raid human players above Beginner Protection, at least 35% of bot's score, and without a Non-Aggression Pact
           const minRaidScore = Math.max(minScore, Math.floor(bot.score_total * 0.35));
           const targetPlanet = db
             .prepare(
               `SELECT p.*, u.score_total as target_score FROM planets p
                JOIN users u ON u.id = p.user_id
                WHERE u.is_bot = 0 AND u.score_total >= ?
+                 AND NOT EXISTS (
+                   SELECT 1 FROM ai_diplomacy d
+                   WHERE d.user_id = u.id AND d.bot_id = ? AND d.stance = 'pact'
+                 )
                ORDER BY RANDOM() LIMIT 1`,
             )
-            .get(minRaidScore) as (PlanetRow & { target_score: number }) | undefined;
+            .get(minRaidScore, bot.id) as (PlanetRow & { target_score: number }) | undefined;
 
           if (targetPlanet) {
             const raidShips: UnitCounts = {};
