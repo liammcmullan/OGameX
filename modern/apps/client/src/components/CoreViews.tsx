@@ -1695,6 +1695,12 @@ export function UnitBuildView({
     (u) => GAME_OBJECTS_BY_ID[u.object_id]?.category === category,
   );
 
+  function getQueuedCount(objId: string): number {
+    return planet.unitQueue
+      .filter((u) => u.object_id === objId)
+      .reduce((sum, u) => sum + u.remaining, 0);
+  }
+
   function maxAffordable(objId: string): number {
     const def = GAME_OBJECTS_BY_ID[objId];
     if (!def) return 0;
@@ -1705,7 +1711,12 @@ export function UnitBuildView({
     if (def.baseCost.deuterium > 0)
       limits.push(Math.floor(liveResources.deuterium / def.baseCost.deuterium));
     const max = limits.length > 0 ? Math.min(...limits) : 0;
-    if (def.maxCount) return Math.min(def.maxCount, max);
+    if (def.maxCount) {
+      const owned =
+        category === 'ship' ? (planet.ships[objId] ?? 0) : (planet.defenses[objId] ?? 0);
+      const remainingAllowed = Math.max(0, def.maxCount - owned - getQueuedCount(objId));
+      return Math.min(remainingAllowed, Math.max(0, max));
+    }
     return Math.max(0, max);
   }
 
@@ -1809,7 +1820,10 @@ export function UnitBuildView({
       {objects.map((obj) => {
         const owned =
           category === 'ship' ? (planet.ships[obj.id] ?? 0) : (planet.defenses[obj.id] ?? 0);
-        const qty = Math.max(1, quantities[obj.id] ?? 1);
+        const queuedCount = getQueuedCount(obj.id);
+        const remainingAllowed = obj.maxCount != null ? Math.max(0, obj.maxCount - owned - queuedCount) : null;
+        const isMaxed = remainingAllowed !== null && remainingAllowed <= 0;
+        const qty = Math.max(1, remainingAllowed !== null ? Math.min(remainingAllowed || 1, quantities[obj.id] ?? 1) : (quantities[obj.id] ?? 1));
         const cost = getUnitBatchCost(obj.id, qty);
         const energyReq = 0;
         const req = checkRequirements(obj.id, planet.buildings, state.user.techs);
@@ -1926,7 +1940,7 @@ export function UnitBuildView({
                       </div>
                     </div>
                   </div>
-                  {req.met && !canAfford && (
+                  {req.met && !canAfford && !isMaxed && (
                     <AffordabilityClockBadge
                       eta={getAffordabilityEta(cost, liveResources, planet.production)}
                     />
@@ -1935,33 +1949,52 @@ export function UnitBuildView({
               )}
             </div>
 
-            <div className="mt-4 flex items-center gap-2">
-              <input
-                type="number"
-                min={1}
-                max={obj.maxCount ?? 9999}
-                value={qty}
-                onChange={(e) =>
-                  setQuantities((q) => ({ ...q, [obj.id]: Math.max(1, Number(e.target.value) || 1) }))
-                }
-                className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
-              />
-              <button
-                type="button"
-                onClick={() => setQuantities((q) => ({ ...q, [obj.id]: Math.max(1, maxQty) }))}
-                className="rounded-lg bg-slate-800 px-2 py-1.5 text-[11px] text-slate-300 hover:bg-slate-700"
+            {isMaxed ? (
+              <div
+                className={`mt-4 flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                  owned >= (obj.maxCount ?? 1)
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                }`}
               >
-                Max ({maxQty})
-              </button>
-              <button
-                type="button"
-                disabled={!req.met || !canAfford || busyId === obj.id}
-                onClick={() => buildUnit(obj.id)}
-                className="ml-auto rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500"
-              >
-                Build ({fmtDuration(unitDur * qty)})
-              </button>
-            </div>
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {owned >= (obj.maxCount ?? 1)
+                  ? `Built — Max Limit Reached (${owned}/${obj.maxCount})`
+                  : `Queued — Max Limit Reached (${queuedCount}/${obj.maxCount})`}
+              </div>
+            ) : (
+              <div className="mt-4 flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={remainingAllowed ?? 9999}
+                  value={qty}
+                  onChange={(e) => {
+                    const next = Math.max(1, Number(e.target.value) || 1);
+                    setQuantities((q) => ({
+                      ...q,
+                      [obj.id]: remainingAllowed !== null ? Math.min(remainingAllowed, next) : next,
+                    }));
+                  }}
+                  className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setQuantities((q) => ({ ...q, [obj.id]: Math.max(1, maxQty) }))}
+                  className="rounded-lg bg-slate-800 px-2 py-1.5 text-[11px] text-slate-300 hover:bg-slate-700"
+                >
+                  Max ({maxQty})
+                </button>
+                <button
+                  type="button"
+                  disabled={!req.met || !canAfford || busyId === obj.id}
+                  onClick={() => buildUnit(obj.id)}
+                  className="ml-auto rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500"
+                >
+                  Build ({fmtDuration(unitDur * qty)})
+                </button>
+              </div>
+            )}
           </div>
         );
       })}
