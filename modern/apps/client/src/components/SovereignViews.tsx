@@ -40,6 +40,13 @@ interface SovereignOverviewData {
     outcomeText: string;
     createdAt: number;
   }[];
+  anomalyScan: {
+    scansUsedToday: number;
+    scansRemainingToday: number;
+    maxDailyScans: number;
+    cooldownEndsAt: number;
+    cooldownMs: number;
+  };
   flagship: {
     name: string;
     level: number;
@@ -255,30 +262,57 @@ export function SovereignHubView({
 
           {/* Interactive Deep-Space Anomalies */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
-                Deep-Space Anomaly Encounters ({pendingAnomalies.length} Pending)
-              </h3>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await apiFetch('/api/sovereign/anomalies/scan', { method: 'POST' });
-                    pushToast('Deep-space scanner detected a new Anomaly!', 'success');
-                    await load();
-                  } catch (err) {
-                    pushToast((err as Error).message, 'error');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-600/20 px-3 py-1.5 text-xs font-semibold text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-600/30"
-              >
-                <Compass className="h-3.5 w-3.5" /> Scan Deep Space for Anomaly
-              </button>
-            </div>
+            {(() => {
+              const scan = data.anomalyScan;
+              const cooldownLeftSec = scan?.cooldownEndsAt
+                ? Math.max(0, Math.ceil((scan.cooldownEndsAt - now) / 1000))
+                : 0;
+              const exhausted = (scan?.scansRemainingToday ?? 0) <= 0;
+              const scanDisabled = busy || exhausted || cooldownLeftSec > 0 || pendingAnomalies.length >= 3;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                      Deep-Space Anomaly Encounters ({pendingAnomalies.length} Pending)
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Manual scanner: {scan?.scansRemainingToday ?? 0}/{scan?.maxDailyScans ?? 3} daily scans remaining (30m cooldown). Expeditions to Slot 16 can also discover anomalies anytime.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={scanDisabled}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await apiFetch('/api/sovereign/anomalies/scan', { method: 'POST' });
+                        pushToast('Deep-space scanner detected a new Anomaly!', 'success');
+                        await load();
+                      } catch (err) {
+                        pushToast((err as Error).message, 'error');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-600/20 px-3 py-1.5 text-xs font-semibold text-cyan-200 ring-1 ring-cyan-500/40 hover:bg-cyan-600/30 disabled:cursor-not-allowed disabled:bg-slate-800/80 disabled:text-slate-500 disabled:ring-slate-700"
+                  >
+                    {cooldownLeftSec > 0 ? (
+                      <>
+                        <Clock className="h-3.5 w-3.5" /> Recharging · {fmtDuration(cooldownLeftSec)}
+                      </>
+                    ) : exhausted ? (
+                      <>
+                        <Compass className="h-3.5 w-3.5" /> Daily Scans Used (0/{scan?.maxDailyScans ?? 3})
+                      </>
+                    ) : (
+                      <>
+                        <Compass className="h-3.5 w-3.5" /> Scan Deep Space ({scan?.scansRemainingToday ?? 0}/{scan?.maxDailyScans ?? 3})
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })()}
 
             {data.anomalies.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 text-center text-xs text-slate-500">

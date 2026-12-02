@@ -77,13 +77,14 @@ import {
   claimDailyContract,
   ensureDailyContracts,
   getAiDiplomacy,
+  getAnomalyScanStatus,
   getOrCreateFlagship,
   getUserMegastructures,
   incrementContractProgress,
   performDiplomacyAction,
   processMegastructures,
   resolveAnomaly,
-  spawnAnomaly,
+  scanForAnomaly,
   startMegastructureStage,
   touchLoginStreak,
   updateFlagship,
@@ -3025,6 +3026,7 @@ fastify.get('/api/sovereign/overview', async (req) => {
       outcomeText: a.outcome_text,
       createdAt: a.created_at,
     })),
+    anomalyScan: getAnomalyScanStatus(user.id),
     flagship,
     flagshipModules: FLAGSHIP_MODULES,
     megastructures,
@@ -3047,11 +3049,12 @@ fastify.post('/api/sovereign/contracts/:id/claim', async (req, reply) => {
 
 fastify.post('/api/sovereign/anomalies/scan', async (req, reply) => {
   const user = requireUser(req);
-  const anomaly = spawnAnomaly(user.id);
-  if (!anomaly) {
-    return reply.code(400).send({ error: 'Resolve existing pending anomalies first (max 3 active).' });
+  try {
+    const res = scanForAnomaly(user.id);
+    return { ok: true, scanStatus: res.scanStatus };
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
   }
-  return { ok: true };
 });
 
 fastify.post('/api/sovereign/anomalies/:id/resolve', async (req, reply) => {

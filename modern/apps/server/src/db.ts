@@ -387,6 +387,14 @@ export function initDatabase(): void {
       created_at INTEGER NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS anomaly_scan_limits (
+      user_id INTEGER PRIMARY KEY,
+      scan_day TEXT NOT NULL DEFAULT '',
+      scans_today INTEGER NOT NULL DEFAULT 0,
+      last_scan_at INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   const existing = db.prepare('SELECT id FROM universe_settings WHERE id = 1').get();

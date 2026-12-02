@@ -185,6 +185,31 @@ const ANOMALY_SCENARIOS: { title: string; prompt: string; choices: AnomalyChoice
   },
 ];
 
+export const ANOMALY_SCAN_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes between manual scans
+export const ANOMALY_MAX_DAILY_SCANS = 3; // 3 manual deep-space scans per UTC day
+
+export function getAnomalyScanStatus(userId: number, now = Date.now()) {
+  const today = getTodayKey(now);
+  const row = db
+    .prepare('SELECT scan_day, scans_today, last_scan_at FROM anomaly_scan_limits WHERE user_id = ?')
+    .get(userId) as { scan_day: string; scans_today: number; last_scan_at: number } | undefined;
+
+  const scansUsedToday = row && row.scan_day === today ? row.scans_today : 0;
+  const scansRemainingToday = Math.max(0, ANOMALY_MAX_DAILY_SCANS - scansUsedToday);
+  const lastScanAt = row?.last_scan_at ?? 0;
+  const cooldownEndsAt = lastScanAt > 0 && lastScanAt + ANOMALY_SCAN_COOLDOWN_MS > now
+    ? lastScanAt + ANOMALY_SCAN_COOLDOWN_MS
+    : 0;
+
+  return {
+    scansUsedToday,
+    scansRemainingToday,
+    maxDailyScans: ANOMALY_MAX_DAILY_SCANS,
+    cooldownEndsAt,
+    cooldownMs: ANOMALY_SCAN_COOLDOWN_MS,
+  };
+}
+
 export function spawnAnomaly(userId: number, now = Date.now()) {
   const pendingCount = (
     db
@@ -193,7 +218,14 @@ export function spawnAnomaly(userId: number, now = Date.now()) {
   ).c;
   if (pendingCount >= 3) return null;
 
-  const scen = ANOMALY_SCENARIOS[Math.floor(Math.random() * ANOMALY_SCENARIOS.length)];
+  const lastRow = db
+    .prepare('SELECT title FROM anomalies WHERE user_id = ? ORDER BY id DESC LIMIT 1')
+    .get(userId) as { title: string } | undefined;
+  const pool =
+    lastRow && ANOMALY_SCENARIOS.length > 1
+      ? ANOMALY_SCENARIOS.filter((s) => s.title !== lastRow.title)
+      : ANOMALY_SCENARIOS;
+  const scen = pool[Math.floor(Math.random() * pool.length)];
   const info = db
     .prepare(
       `INSERT INTO anomalies (user_id, title, prompt, choices_json, status, outcome_text, created_at)
@@ -207,6 +239,36 @@ export function spawnAnomaly(userId: number, now = Date.now()) {
     `${scen.prompt} Open the Sovereign Hub to choose your tactical response!`,
   );
   return db.prepare('SELECT * FROM anomalies WHERE id = ?').get(info.lastInsertRowid);
+}
+
+export function scanForAnomaly(userId: number, now = Date.now()) {
+  const status = getAnomalyScanStatus(userId, now);
+  if (status.scansRemainingToday <= 0) {
+    throw new Error(
+      `Daily Deep-Space Scanner limit reached (${ANOMALY_MAX_DAILY_SCANS}/${ANOMALY_MAX_DAILY_SCANS}). Resets daily — or send Expeditions to Slot 16!`,
+    );
+  }
+  if (status.cooldownEndsAt > now) {
+    const waitMin = Math.ceil((status.cooldownEndsAt - now) / 60000);
+    throw new Error(`Deep-Space Scanner is recharging (${waitMin}m remaining).`);
+  }
+
+  const anomaly = spawnAnomaly(userId, now);
+  if (!anomaly) {
+    throw new Error('Resolve existing pending anomalies first (max 3 active).');
+  }
+
+  const today = getTodayKey(now);
+  db.prepare(
+    `INSERT INTO anomaly_scan_limits (user_id, scan_day, scans_today, last_scan_at)
+     VALUES (?, ?, 1, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       scans_today = CASE WHEN anomaly_scan_limits.scan_day = excluded.scan_day THEN anomaly_scan_limits.scans_today + 1 ELSE 1 END,
+       scan_day = excluded.scan_day,
+       last_scan_at = excluded.last_scan_at`,
+  ).run(userId, today, now);
+
+  return { anomaly, scanStatus: getAnomalyScanStatus(userId, now) };
 }
 
 export function resolveAnomaly(userId: number, anomalyId: number, choiceId: string, planetId: number) {
@@ -240,15 +302,32 @@ export function resolveAnomaly(userId: number, anomalyId: number, choiceId: stri
       outcomeText = `Subspace surge forced an emergency retreat — salvaged ${dm} Dark Matter and valuable telemetry (+40 Flagship XP).`;
     }
   } else if (chosen.risk === 'low') {
-    const metal = 12000;
-    const crystal = 8000;
-    const solaris = 1800;
+    let metal = 0;
+    let crystal = 0;
+    let deuterium = 0;
+    let solaris = 1500;
+    if (chosen.id === 'harvest') {
+      deuterium = 6000;
+      solaris = 1800;
+    } else if (chosen.id === 'mine') {
+      crystal = 10000;
+      solaris = 1600;
+    } else {
+      metal = 12000;
+      crystal = 4000;
+      solaris = 1500;
+    }
     if (planet && planet.user_id === userId) {
       db.prepare(
-        'UPDATE planets SET metal = metal + ?, crystal = crystal + ?, solaris = COALESCE(solaris, 0) + ? WHERE id = ?',
-      ).run(metal, crystal, solaris, planet.id);
+        'UPDATE planets SET metal = metal + ?, crystal = crystal + ?, deuterium = deuterium + ?, solaris = COALESCE(solaris, 0) + ? WHERE id = ?',
+      ).run(metal, crystal, deuterium, solaris, planet.id);
     }
-    outcomeText = `Clean salvage operation! Delivered ${metal.toLocaleString()} Metal, ${crystal.toLocaleString()} Crystal, and ${solaris.toLocaleString()} Solaris Alloy to ${planet?.name ?? 'your colony'}.`;
+    const parts: string[] = [];
+    if (metal > 0) parts.push(`${metal.toLocaleString()} Metal`);
+    if (crystal > 0) parts.push(`${crystal.toLocaleString()} Crystal`);
+    if (deuterium > 0) parts.push(`${deuterium.toLocaleString()} Deuterium`);
+    if (solaris > 0) parts.push(`${solaris.toLocaleString()} Solaris Alloy`);
+    outcomeText = `Clean salvage operation! Delivered ${parts.join(', ')} to ${planet?.name ?? 'your colony'}.`;
     xp = 45;
   } else {
     const dm = 350;
