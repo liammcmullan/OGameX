@@ -80,6 +80,7 @@ export function calculateProduction(
   crawlers = 0,
   specialization: PlanetSpecialization = 'balanced',
   breakthroughs?: ArtifactBreakthroughs,
+  overdriveActive = false,
 ): ProductionBreakdown {
   const metalLvl = buildings.metal_mine ?? 0;
   const crystalLvl = buildings.crystal_mine ?? 0;
@@ -136,7 +137,11 @@ export function calculateProduction(
   const specMineMult =
     specialization === 'mining' ? 1.15 : specialization === 'research' || specialization === 'fortress' ? 0.9 : 1.0;
   const reactorMult = 1 + 0.06 * (breakthroughs?.overclocked_reactors ?? 0);
-  const globalMineMult = collectorMineBonus * crawlerBonus * specMineMult * reactorMult;
+  const ascensionMult = isCoreBreakthroughsMaxed(breakthroughs) ? 1.1 : 1.0;
+  const singularityMult = 1 + 0.05 * (breakthroughs?.precursor_singularity ?? 0);
+  const overdriveMult = overdriveActive ? 1.25 : 1.0;
+  const globalMineMult =
+    collectorMineBonus * crawlerBonus * specMineMult * reactorMult * ascensionMult * singularityMult * overdriveMult;
 
   // Base planetary income (scales with economy speed)
   const baseMetal = 30 * economySpeed;
@@ -459,6 +464,38 @@ export const ARTIFACT_BREAKTHROUGHS: readonly ArtifactBreakthroughDef[] = [
     baseArtifactCost: 2,
   },
 ];
+
+export const PRECURSOR_SINGULARITY_DEF: ArtifactBreakthroughDef = {
+  id: 'precursor_singularity',
+  name: 'Precursor Singularity',
+  description:
+    'Secret Capstone (requires 25/25 Core Breakthroughs): +1 Flagship Module Slot (4 total), -20% Megastructure build time & +5% All-Resource Yield per level.',
+  maxLevel: 3,
+  baseArtifactCost: 10,
+};
+
+export const ALL_ARTIFACT_BREAKTHROUGHS: ArtifactBreakthroughDef[] = [
+  ...ARTIFACT_BREAKTHROUGHS,
+  PRECURSOR_SINGULARITY_DEF,
+];
+
+export function isCoreBreakthroughsMaxed(breakthroughs?: ArtifactBreakthroughs): boolean {
+  if (!breakthroughs) return false;
+  return ARTIFACT_BREAKTHROUGHS.every((b) => (breakthroughs[b.id] ?? 0) >= b.maxLevel);
+}
+
+export function getCoreBreakthroughProgress(breakthroughs?: ArtifactBreakthroughs): {
+  current: number;
+  total: number;
+} {
+  let current = 0;
+  let total = 0;
+  for (const b of ARTIFACT_BREAKTHROUGHS) {
+    current += Math.min(b.maxLevel, breakthroughs?.[b.id] ?? 0);
+    total += b.maxLevel;
+  }
+  return { current, total };
+}
 
 export function getBreakthroughCost(def: ArtifactBreakthroughDef, currentLevel: number): number {
   return def.baseArtifactCost + currentLevel * 2;

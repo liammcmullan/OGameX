@@ -29,6 +29,7 @@ export interface ArtifactBreakthroughs {
   subspace_slipstream?: number;
   quantum_assembly?: number;
   xenobiology_archive?: number;
+  precursor_singularity?: number;
 }
 
 export interface Coordinates {

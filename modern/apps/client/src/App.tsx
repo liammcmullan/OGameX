@@ -642,7 +642,7 @@ export function App() {
             {activeTab === 'galaxy' && <GalaxyView state={state} planet={planet} />}
             {activeTab === 'events' && <GalacticEventsView state={state} planet={planet} now={now} />}
             {activeTab === 'directives' && <DirectivesView />}
-            {activeTab === 'artifacts' && <ArtifactLabView state={state} />}
+            {activeTab === 'artifacts' && <ArtifactLabView state={state} planet={planet} now={now} />}
             {activeTab === 'moons' && <MoonsView state={state} planet={planet} />}
             {activeTab === 'classes' && <CharacterClassView state={state} />}
             {activeTab === 'merchant' && <MerchantView state={state} planet={planet} />}

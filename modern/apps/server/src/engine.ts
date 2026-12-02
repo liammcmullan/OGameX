@@ -13,6 +13,7 @@ import {
   getSpaceDockRepairRate,
   getUnitDurationSeconds,
   getUpgradeCost,
+  isCoreBreakthroughsMaxed,
   runBattle,
   type ArtifactBreakthroughs,
   type BuildingLevels,
@@ -56,6 +57,8 @@ export interface UserRow {
   bosses_defeated?: number;
   artifacts?: number;
   breakthroughs_json?: string;
+  ascension_claimed?: number;
+  artifact_overdrive_until?: number;
   is_admin: number;
   is_bot: number;
   bot_personality: string | null;
@@ -98,15 +101,16 @@ export function syncPlanetResources(planetId: number, now = Date.now()): PlanetR
   if (elapsedSec < 0.2) return planet;
 
   const user = db
-    .prepare('SELECT techs_json, character_class, breakthroughs_json FROM users WHERE id = ?')
+    .prepare('SELECT techs_json, character_class, breakthroughs_json, artifact_overdrive_until FROM users WHERE id = ?')
     .get(planet.user_id) as
-    | { techs_json: string; character_class?: string; breakthroughs_json?: string }
+    | { techs_json: string; character_class?: string; breakthroughs_json?: string; artifact_overdrive_until?: number }
     | undefined;
   const techs: TechLevels = user ? JSON.parse(user.techs_json) : {};
   const charClass = (user?.character_class ?? 'none') as CharacterClassId;
   const breakthroughs: ArtifactBreakthroughs = user?.breakthroughs_json
     ? JSON.parse(user.breakthroughs_json)
     : {};
+  const overdriveActive = (user?.artifact_overdrive_until ?? 0) > now;
   const buildings: BuildingLevels = JSON.parse(planet.buildings_json);
   const ships: UnitCounts = JSON.parse(planet.ships_json);
   const pct = planet.production_pct_json ? JSON.parse(planet.production_pct_json) : undefined;
@@ -125,6 +129,7 @@ export function syncPlanetResources(planetId: number, now = Date.now()): PlanetR
     ships.crawler ?? 0,
     spec,
     breakthroughs,
+    overdriveActive,
   );
 
   const hours = elapsedSec / 3600;
@@ -583,11 +588,20 @@ export function processFleetMissions(now = Date.now()): void {
 
         for (const uf of unionFleets) {
           const uRow = db
-            .prepare('SELECT username, techs_json, character_class FROM users WHERE id = ?')
-            .get(uf.user_id) as { username: string; techs_json: string; character_class?: string };
+            .prepare('SELECT username, techs_json, character_class, breakthroughs_json FROM users WHERE id = ?')
+            .get(uf.user_id) as {
+            username: string;
+            techs_json: string;
+            character_class?: string;
+            breakthroughs_json?: string;
+          };
           if (uRow && !atkNames.includes(uRow.username)) atkNames.push(uRow.username);
           const uTechs: TechLevels = uRow ? JSON.parse(uRow.techs_json) : {};
-          const uGen = uRow?.character_class === 'general' ? 2 : 0;
+          const uBt: ArtifactBreakthroughs = uRow?.breakthroughs_json ? JSON.parse(uRow.breakthroughs_json) : {};
+          const uGen =
+            (uRow?.character_class === 'general' ? 2 : 0) +
+            (uBt.hyper_alloy_hulls ?? 0) +
+            (isCoreBreakthroughsMaxed(uBt) ? 1 : 0);
           bestAtkWeap = Math.max(bestAtkWeap, (uTechs.weapon_technology ?? 0) + uGen);
           bestAtkShd = Math.max(bestAtkShd, (uTechs.shielding_technology ?? 0) + uGen);
           bestAtkArm = Math.max(bestAtkArm, (uTechs.armor_technology ?? 0) + uGen);
@@ -599,11 +613,22 @@ export function processFleetMissions(now = Date.now()): void {
           }
         }
 
-        const defender = db.prepare('SELECT username, techs_json, character_class FROM users WHERE id = ?').get(
-          targetPlanet.user_id,
-        ) as { username: string; techs_json: string; character_class?: string };
+        const defender = db
+          .prepare('SELECT username, techs_json, character_class, breakthroughs_json FROM users WHERE id = ?')
+          .get(targetPlanet.user_id) as {
+          username: string;
+          techs_json: string;
+          character_class?: string;
+          breakthroughs_json?: string;
+        };
         const defTechs: TechLevels = JSON.parse(defender.techs_json);
-        const defGeneralBonus = defender.character_class === 'general' ? 2 : 0;
+        const defBt: ArtifactBreakthroughs = defender.breakthroughs_json
+          ? JSON.parse(defender.breakthroughs_json)
+          : {};
+        const defGeneralBonus =
+          (defender.character_class === 'general' ? 2 : 0) +
+          (defBt.hyper_alloy_hulls ?? 0) +
+          (isCoreBreakthroughsMaxed(defBt) ? 1 : 0);
         const defShips: UnitCounts = JSON.parse(synced.ships_json);
         const defDefs: UnitCounts = JSON.parse(synced.defenses_json);
 

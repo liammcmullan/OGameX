@@ -1,6 +1,6 @@
 {
   "name": "ogamex-modern",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "OGameX Modern — Real-time space empire strategy web app (A LIam's HomeLab App)",
   "type": "module",

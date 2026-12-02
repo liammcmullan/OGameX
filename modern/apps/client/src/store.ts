@@ -174,6 +174,8 @@ export interface GameStateData {
     darkMatter: number;
     artifacts?: number;
     breakthroughs?: ArtifactBreakthroughs;
+    ascended?: boolean;
+    artifactOverdriveUntil?: number;
     techs: TechLevels;
     scoreEconomy: number;
     scoreResearch: number;

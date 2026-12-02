@@ -374,7 +374,12 @@ export function getOrCreateFlagship(userId: number) {
     };
   }
   const modules: string[] = JSON.parse(row.modules_json);
-  const maxSlots = Math.min(3, 1 + Math.floor(row.level / 2));
+  const uRow = db.prepare('SELECT breakthroughs_json FROM users WHERE id = ?').get(userId) as
+    | { breakthroughs_json?: string }
+    | undefined;
+  const breakthroughs = uRow?.breakthroughs_json ? JSON.parse(uRow.breakthroughs_json) : {};
+  const singularityBonusSlot = (breakthroughs.precursor_singularity ?? 0) >= 1 ? 1 : 0;
+  const maxSlots = Math.min(3 + singularityBonusSlot, 1 + Math.floor(row.level / 2) + singularityBonusSlot);
   const xpNeeded = row.level * 100;
   return {
     name: row.name,
@@ -514,7 +519,13 @@ export function startMegastructureStage(userId: number, planetId: number, struct
     'UPDATE planets SET metal = ?, crystal = ?, deuterium = ?, solaris = COALESCE(solaris, 0) - ? WHERE id = ?',
   ).run(planet.metal - cost.metal, planet.crystal - cost.crystal, planet.deuterium - cost.deuterium, cost.solaris, planet.id);
 
-  const completesAt = now + def.stageSeconds * (stage + 1) * 1000;
+  const uRow = db.prepare('SELECT breakthroughs_json FROM users WHERE id = ?').get(userId) as
+    | { breakthroughs_json?: string }
+    | undefined;
+  const breakthroughs = uRow?.breakthroughs_json ? JSON.parse(uRow.breakthroughs_json) : {};
+  const singLvl = Math.min(3, breakthroughs.precursor_singularity ?? 0);
+  const speedFactor = Math.max(0.4, 1 - 0.2 * singLvl);
+  const completesAt = now + Math.max(10, Math.floor(def.stageSeconds * (stage + 1) * speedFactor)) * 1000;
   if (existing) {
     db.prepare(`UPDATE megastructures SET planet_id = ?, status = 'building', completes_at = ? WHERE id = ?`).run(
       planet.id,

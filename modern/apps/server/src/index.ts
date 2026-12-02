@@ -9,6 +9,7 @@ interface WsClient {
   on(event: string, listener: () => void): void;
 }
 import {
+  ALL_ARTIFACT_BREAKTHROUGHS,
   ARTIFACT_BREAKTHROUGHS,
   DEFAULT_PRODUCTION_PERCENTAGES,
   GAME_OBJECTS_BY_ID,
@@ -30,6 +31,7 @@ import {
   getUnitDurationSeconds,
   getUpgradeCost,
   getWorkforceBonus,
+  isCoreBreakthroughsMaxed,
   simulateBattleBatch,
   type ArtifactBreakthroughs,
   type BuildingLevels,
@@ -74,6 +76,7 @@ import {
 } from './engine.js';
 import {
   FLAGSHIP_MODULES,
+  awardFlagshipXp,
   claimDailyContract,
   ensureDailyContracts,
   getAiDiplomacy,
@@ -182,7 +185,7 @@ fastify.get('/api/health', async () => {
   const fleetsCount = (db.prepare('SELECT COUNT(*) as c FROM fleet_missions').get() as { c: number }).c;
   return {
     ok: true,
-    version: '1.4.0',
+    version: '1.5.0',
     uptimeSeconds: Math.floor(process.uptime()),
     usersCount,
     planetsCount,
@@ -288,6 +291,7 @@ fastify.get('/api/state', async (req) => {
     const breakthroughs: ArtifactBreakthroughs = freshUser.breakthroughs_json
       ? JSON.parse(freshUser.breakthroughs_json)
       : {};
+    const overdriveActive = (freshUser.artifact_overdrive_until ?? 0) > now;
     const production = calculateProduction(
       buildings,
       techs,
@@ -299,6 +303,7 @@ fastify.get('/api/state', async (req) => {
       ships.crawler ?? 0,
       spec,
       breakthroughs,
+      overdriveActive,
     );
     const population = Math.floor(synced.population ?? 2500);
     const maxPopulation = getMaxPopulation(buildings.habitat_dome ?? 0);
@@ -470,6 +475,10 @@ fastify.get('/api/state', async (req) => {
       darkMatter: freshUser.dark_matter,
       artifacts: freshUser.artifacts ?? 0,
       breakthroughs: freshUser.breakthroughs_json ? JSON.parse(freshUser.breakthroughs_json) : {},
+      ascended: isCoreBreakthroughsMaxed(
+        freshUser.breakthroughs_json ? JSON.parse(freshUser.breakthroughs_json) : {},
+      ),
+      artifactOverdriveUntil: freshUser.artifact_overdrive_until ?? 0,
       techs,
       scoreEconomy: freshUser.score_economy,
       scoreResearch: freshUser.score_research,
@@ -787,10 +796,21 @@ fastify.post('/api/planets/:id/research', async (req, reply) => {
     buildings.research_lab ?? 1,
     getEffectiveResearchLabLevel(labLevels, techs.intergalactic_research_network ?? 0),
   );
+  const breakthroughs: ArtifactBreakthroughs = user.breakthroughs_json
+    ? JSON.parse(user.breakthroughs_json)
+    : {};
+  const researchSpeedMult =
+    (1 + 0.1 * (breakthroughs.xenobiology_archive ?? 0)) *
+    ((user.artifact_overdrive_until ?? 0) > now ? 1.25 : 1.0);
   const durSec =
     energyReq > 0
       ? 1
-      : getResearchDurationSeconds(cost, effectiveLab, settings.researchSpeed, charClass);
+      : getResearchDurationSeconds(
+          cost,
+          effectiveLab,
+          settings.researchSpeed * researchSpeedMult,
+          charClass,
+        );
 
   db.prepare('UPDATE planets SET metal = ?, crystal = ?, deuterium = ? WHERE id = ?').run(
     planet.metal - cost.metal,
@@ -2771,6 +2791,12 @@ fastify.get('/api/directives', async (req) => {
   const user = requireUser(req);
   const items = evaluateDirectives(user);
   const unlockedTitles = items.filter((d) => d.claimed).map((d) => d.titleReward);
+  const breakthroughs: ArtifactBreakthroughs = user.breakthroughs_json
+    ? JSON.parse(user.breakthroughs_json)
+    : {};
+  if ((user.ascension_claimed === 1 || isCoreBreakthroughsMaxed(breakthroughs)) && !unlockedTitles.includes('Precursor Ascendant')) {
+    unlockedTitles.unshift('Precursor Ascendant');
+  }
   return {
     activeTitle: user.active_title ?? '',
     unlockedTitles,
@@ -2806,6 +2832,12 @@ fastify.post('/api/profile/title', async (req, reply) => {
   if (clean !== '') {
     const items = evaluateDirectives(user);
     const unlocked = new Set(items.filter((d) => d.claimed).map((d) => d.titleReward));
+    const breakthroughs: ArtifactBreakthroughs = user.breakthroughs_json
+      ? JSON.parse(user.breakthroughs_json)
+      : {};
+    if (user.ascension_claimed === 1 || isCoreBreakthroughsMaxed(breakthroughs)) {
+      unlocked.add('Precursor Ascendant');
+    }
     if (!unlocked.has(clean)) {
       return reply.code(400).send({ error: 'You have not unlocked this Commander Title yet.' });
     }
@@ -2885,12 +2917,17 @@ fastify.post('/api/planets/:id/specialization', async (req, reply) => {
 fastify.post('/api/artifacts/breakthrough', async (req, reply) => {
   const user = requireUser(req);
   const { breakthroughId } = req.body as { breakthroughId: keyof ArtifactBreakthroughs };
-  const def = ARTIFACT_BREAKTHROUGHS.find((b) => b.id === breakthroughId);
+  const def = ALL_ARTIFACT_BREAKTHROUGHS.find((b) => b.id === breakthroughId);
   if (!def) return reply.code(404).send({ error: 'Breakthrough not found.' });
 
   const current: ArtifactBreakthroughs = user.breakthroughs_json
     ? JSON.parse(user.breakthroughs_json)
     : {};
+  if (breakthroughId === 'precursor_singularity' && !isCoreBreakthroughsMaxed(current)) {
+    return reply.code(400).send({
+      error: 'Precursor Singularity unlocks only after all 5 core breakthroughs reach Lv.5 (25/25).',
+    });
+  }
   const curLvl = current[breakthroughId] ?? 0;
   if (curLvl >= def.maxLevel) {
     return reply.code(400).send({ error: `${def.name} is already at maximum level (${def.maxLevel}).` });
@@ -2904,13 +2941,95 @@ fastify.post('/api/artifacts/breakthrough', async (req, reply) => {
   }
 
   current[breakthroughId] = curLvl + 1;
-  db.prepare('UPDATE users SET artifacts = COALESCE(artifacts, 0) - ?, breakthroughs_json = ? WHERE id = ?').run(
-    cost,
-    JSON.stringify(current),
-    user.id,
-  );
+  const nowAscended = isCoreBreakthroughsMaxed(current);
+  let ascensionTriggered = false;
+  if (nowAscended && (user.ascension_claimed ?? 0) === 0) {
+    ascensionTriggered = true;
+    db.prepare(
+      `UPDATE users
+       SET artifacts = COALESCE(artifacts, 0) - ?,
+           breakthroughs_json = ?,
+           ascension_claimed = 1,
+           dark_matter = dark_matter + 5000
+       WHERE id = ?`,
+    ).run(cost, JSON.stringify(current), user.id);
+    sendMessage(
+      user.id,
+      'system',
+      'Precursor Ascension Achieved!',
+      'All 5 Ancient Artifact breakthroughs have reached Lv.5/5! You have achieved Precursor Ascension: +5,000 Dark Matter awarded, permanent +10% All-Yield & Fleet Combat synergy activated, Commander Title "Precursor Ascendant" unlocked, and both the Precursor Singularity capstone and Artifact Overcharge Chamber are now open!',
+    );
+  } else {
+    db.prepare('UPDATE users SET artifacts = COALESCE(artifacts, 0) - ?, breakthroughs_json = ? WHERE id = ?').run(
+      cost,
+      JSON.stringify(current),
+      user.id,
+    );
+  }
   notifyUser(user.id, 'state:update');
-  return { ok: true, level: curLvl + 1, breakthroughs: current };
+  return { ok: true, level: curLvl + 1, breakthroughs: current, ascensionTriggered };
+});
+
+fastify.post('/api/artifacts/overdrive', async (req, reply) => {
+  const user = requireUser(req);
+  const current: ArtifactBreakthroughs = user.breakthroughs_json
+    ? JSON.parse(user.breakthroughs_json)
+    : {};
+  if (!isCoreBreakthroughsMaxed(current)) {
+    return reply.code(400).send({
+      error: 'Artifact Overdrive unlocks once all 5 core breakthroughs reach Lv.5 (25/25).',
+    });
+  }
+  const cost = 2;
+  if ((user.artifacts ?? 0) < cost) {
+    return reply.code(400).send({ error: `Requires ${cost} Ancient Artifacts to ignite Empire Overdrive.` });
+  }
+  const now = Date.now();
+  const base = Math.max(now, user.artifact_overdrive_until ?? 0);
+  const maxUntil = now + 72 * 3600 * 1000;
+  const nextUntil = Math.min(maxUntil, base + 24 * 3600 * 1000);
+  if (nextUntil <= base + 60 * 1000) {
+    return reply.code(400).send({ error: 'Empire Overdrive is already at maximum 72-hour charge.' });
+  }
+  db.prepare(
+    'UPDATE users SET artifacts = COALESCE(artifacts, 0) - ?, artifact_overdrive_until = ? WHERE id = ?',
+  ).run(cost, nextUntil, user.id);
+  notifyUser(user.id, 'state:update');
+  return { ok: true, artifactOverdriveUntil: nextUntil };
+});
+
+fastify.post('/api/artifacts/transmute', async (req, reply) => {
+  const user = requireUser(req);
+  const { planetId } = (req.body ?? {}) as { planetId?: number };
+  const current: ArtifactBreakthroughs = user.breakthroughs_json
+    ? JSON.parse(user.breakthroughs_json)
+    : {};
+  if (!isCoreBreakthroughsMaxed(current)) {
+    return reply.code(400).send({
+      error: 'Artifact Transmutation unlocks once all 5 core breakthroughs reach Lv.5 (25/25).',
+    });
+  }
+  if ((user.artifacts ?? 0) < 1) {
+    return reply.code(400).send({ error: 'Requires at least 1 Ancient Artifact to transmute.' });
+  }
+  const planet = planetId
+    ? syncPlanetResources(planetId, Date.now())
+    : (db.prepare('SELECT * FROM planets WHERE user_id = ? ORDER BY id ASC LIMIT 1').get(user.id) as
+        | PlanetRow
+        | undefined);
+  if (!planet || planet.user_id !== user.id) {
+    return reply.code(404).send({ error: 'Target colony not found.' });
+  }
+  const dmGain = 500;
+  const solarisGain = 2500;
+  const xpGain = 150;
+  db.prepare(
+    'UPDATE users SET artifacts = COALESCE(artifacts, 0) - 1, dark_matter = dark_matter + ? WHERE id = ?',
+  ).run(dmGain, user.id);
+  db.prepare('UPDATE planets SET solaris = COALESCE(solaris, 0) + ? WHERE id = ?').run(solarisGain, planet.id);
+  awardFlagshipXp(user.id, xpGain);
+  notifyUser(user.id, 'state:update');
+  return { ok: true, dmGain, solarisGain, xpGain, planetName: planet.name };
 });
 
 fastify.post('/api/admin/fast-forward', async (req, reply) => {

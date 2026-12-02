@@ -442,6 +442,12 @@ export function initDatabase(): void {
   if (!userCols.some((c) => c.name === 'last_login_day')) {
     db.exec(`ALTER TABLE users ADD COLUMN last_login_day TEXT NOT NULL DEFAULT ''`);
   }
+  if (!userCols.some((c) => c.name === 'ascension_claimed')) {
+    db.exec(`ALTER TABLE users ADD COLUMN ascension_claimed INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!userCols.some((c) => c.name === 'artifact_overdrive_until')) {
+    db.exec(`ALTER TABLE users ADD COLUMN artifact_overdrive_until INTEGER NOT NULL DEFAULT 0`);
+  }
 
   // Safe schema migration: add union_id and hold_until columns to fleet_missions if missing
   const fleetCols = db.prepare('PRAGMA table_info(fleet_missions)').all() as { name: string }[];

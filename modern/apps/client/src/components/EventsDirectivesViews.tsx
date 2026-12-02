@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   ARTIFACT_BREAKTHROUGHS,
   GAME_OBJECTS_BY_ID,
+  PRECURSOR_SINGULARITY_DEF,
   getBreakthroughCost,
+  getCoreBreakthroughProgress,
+  isCoreBreakthroughsMaxed,
   type ArtifactBreakthroughs,
   type UnitCounts,
 } from '@ogamex/game-core';
@@ -12,13 +15,16 @@ import {
   CheckCircle2,
   Clock,
   Crosshair,
+  Crown,
   Flame,
   Gem,
+  Lock,
   Medal,
   Recycle,
   Skull,
   Sparkles,
   Sun,
+  Zap,
 } from 'lucide-react';
 import { apiFetch } from '../api';
 import {
@@ -541,20 +547,46 @@ export function DirectivesView() {
   );
 }
 
-export function ArtifactLabView({ state }: { state: GameStateData }) {
+export function ArtifactLabView({
+  state,
+  planet,
+  now,
+}: {
+  state: GameStateData;
+  planet: PlanetData;
+  now: number;
+}) {
   const { pushToast, refreshState } = useGameStore();
   const [busyId, setBusyId] = useState<string | null>(null);
   const artifacts = state.user.artifacts ?? 0;
   const breakthroughs: ArtifactBreakthroughs = state.user.breakthroughs ?? {};
+  const coreProgress = getCoreBreakthroughProgress(breakthroughs);
+  const ascended = state.user.ascended ?? isCoreBreakthroughsMaxed(breakthroughs);
+  const overdriveUntil = state.user.artifactOverdriveUntil ?? 0;
+  const overdriveLeftSec = Math.max(0, Math.ceil((overdriveUntil - now) / 1000));
+  const overdriveActive = overdriveLeftSec > 0;
+  const singLvl = breakthroughs.precursor_singularity ?? 0;
+  const singMaxed = singLvl >= PRECURSOR_SINGULARITY_DEF.maxLevel;
+  const singCost = getBreakthroughCost(PRECURSOR_SINGULARITY_DEF, singLvl);
 
   async function unlock(breakthroughId: keyof ArtifactBreakthroughs) {
     setBusyId(breakthroughId);
     try {
-      const res = await apiFetch<{ level: number }>('/api/artifacts/breakthrough', {
-        method: 'POST',
-        body: { breakthroughId },
-      });
-      pushToast(`Breakthrough upgraded to Lv.${res.level}!`, 'success');
+      const res = await apiFetch<{ level: number; ascensionTriggered?: boolean }>(
+        '/api/artifacts/breakthrough',
+        {
+          method: 'POST',
+          body: { breakthroughId },
+        },
+      );
+      if (res.ascensionTriggered) {
+        pushToast(
+          'PRECURSOR ASCENSION ACHIEVED! +5,000 DM, +10% Empire Yield & Combat, Title "Precursor Ascendant", and Secret Capstone unlocked!',
+          'success',
+        );
+      } else {
+        pushToast(`Breakthrough upgraded to Lv.${res.level}!`, 'success');
+      }
       refreshState();
     } catch (err) {
       pushToast((err as Error).message, 'error');
@@ -562,6 +594,40 @@ export function ArtifactLabView({ state }: { state: GameStateData }) {
       setBusyId(null);
     }
   }
+
+  async function activateOverdrive() {
+    setBusyId('overdrive');
+    try {
+      await apiFetch('/api/artifacts/overdrive', { method: 'POST' });
+      pushToast('Empire Overdrive ignited! +25% Resource Production & Research Speed for +24h!', 'success');
+      refreshState();
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function transmuteArtifact() {
+    setBusyId('transmute');
+    try {
+      const res = await apiFetch<{ dmGain: number; solarisGain: number; xpGain: number; planetName: string }>(
+        '/api/artifacts/transmute',
+        { method: 'POST', body: { planetId: planet.id } },
+      );
+      pushToast(
+        `Transmuted 1 Artifact → +${fmtNum(res.dmGain)} DM, +${fmtNum(res.solarisGain)} Solaris on ${res.planetName}, and +${res.xpGain} Flagship XP!`,
+        'success',
+      );
+      refreshState();
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const ascensionPct = Math.round((coreProgress.current / Math.max(1, coreProgress.total)) * 100);
 
   return (
     <div className="space-y-6">
@@ -573,7 +639,7 @@ export function ArtifactLabView({ state }: { state: GameStateData }) {
             </h2>
             <p className="mt-1 text-xs text-slate-400">
               Ancient Artifacts cannot be mined — recover them from Deep-Space Expeditions (Slot 16),
-              Pirate Boss victories (+3), and Imperial Directives (+1) to unlock permanent empire breakthroughs.
+              Pirate Boss victories (+3), Daily Contracts, and Imperial Directives (+1) to unlock permanent empire breakthroughs.
             </p>
           </div>
           <div className="rounded-xl border border-fuchsia-500/40 bg-slate-950/80 px-4 py-2 text-center">
@@ -583,6 +649,61 @@ export function ArtifactLabView({ state }: { state: GameStateData }) {
         </div>
       </div>
 
+      {/* Precursor Ascension Capstone Banner */}
+      <div
+        className={`relative overflow-hidden rounded-2xl border p-5 backdrop-blur-sm ${
+          ascended
+            ? 'border-amber-400/55 bg-gradient-to-r from-amber-950/45 via-fuchsia-950/40 to-slate-900/90 shadow-lg shadow-amber-950/30'
+            : 'border-amber-500/25 bg-gradient-to-r from-slate-900/90 via-slate-900/80 to-amber-950/20'
+        }`}
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-amber-400/45 bg-slate-950 shadow-lg shadow-amber-950/40">
+            <img
+              src="/assets/objects/precursor_ascension.webp"
+              alt="Precursor Ascension"
+              className={`h-full w-full object-cover ${ascended ? '' : 'opacity-70 saturate-50'}`}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Crown className="h-4 w-4 text-amber-300" />
+              <h3 className="text-sm font-bold text-white">
+                Precursor Ascension Capstone
+              </h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                  ascended
+                    ? 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/50'
+                    : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                {ascended ? 'Ascended · 25/25 Active' : `${coreProgress.current} / ${coreProgress.total} Core Levels`}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-300">
+              {ascended
+                ? 'Your empire has transcended! Permanent +10% All-Resource Yield, +1 effective Fleet Combat level, "Precursor Ascendant" Title, Precursor Singularity capstone, and the Artifact Overcharge Chamber are active.'
+                : 'Max all 5 core breakthroughs to Lv.5 (25/25) to trigger Precursor Ascension: +5,000 Dark Matter, permanent +10% All-Yield & Fleet Combat synergy, "Precursor Ascendant" Title, the secret Precursor Singularity capstone, and Artifact Overcharge/Transmutation.'}
+            </p>
+            <div className="mt-3 flex items-center gap-3">
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className={`h-full transition-all ${
+                    ascended
+                      ? 'bg-gradient-to-r from-amber-400 via-fuchsia-400 to-amber-300'
+                      : 'bg-gradient-to-r from-fuchsia-500 to-amber-400'
+                  }`}
+                  style={{ width: `${ascensionPct}%` }}
+                />
+              </div>
+              <span className="font-mono text-xs font-bold text-amber-300">{ascensionPct}%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 5 Core Breakthroughs */}
       <div className="grid gap-4 md:grid-cols-2">
         {ARTIFACT_BREAKTHROUGHS.map((b) => {
           const lvl = breakthroughs[b.id] ?? 0;
@@ -645,6 +766,148 @@ export function ArtifactLabView({ state }: { state: GameStateData }) {
             </div>
           );
         })}
+
+        {/* Secret 6th Breakthrough: Precursor Singularity */}
+        <div
+          className={`group flex flex-col justify-between rounded-2xl border p-4 backdrop-blur-sm transition ${
+            ascended
+              ? 'border-amber-400/50 bg-gradient-to-br from-slate-900/90 via-fuchsia-950/30 to-amber-950/30 hover:border-amber-300/70'
+              : 'border-slate-800/90 bg-slate-950/75 opacity-85'
+          }`}
+        >
+          <div>
+            <div className="flex items-start gap-3.5">
+              <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-amber-400/40 bg-slate-950 shadow-lg shadow-amber-950/40">
+                <img
+                  src="/assets/objects/artifact_precursor_singularity.webp"
+                  alt={PRECURSOR_SINGULARITY_DEF.name}
+                  loading="lazy"
+                  className={`h-full w-full object-cover transition duration-300 ${
+                    ascended ? 'group-hover:scale-105' : 'blur-[1px] grayscale opacity-55'
+                  }`}
+                />
+                {!ascended && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-slate-950/45">
+                    <Lock className="h-5 w-5 text-amber-300" />
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-sm font-bold text-amber-200">
+                    {PRECURSOR_SINGULARITY_DEF.name}
+                  </h3>
+                  <span className="shrink-0 rounded-lg bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold text-amber-300">
+                    {ascended ? `Lv.${singLvl} / ${PRECURSOR_SINGULARITY_DEF.maxLevel}` : 'SECRET'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  {PRECURSOR_SINGULARITY_DEF.description}
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 flex gap-1.5">
+              {Array.from({ length: PRECURSOR_SINGULARITY_DEF.maxLevel }, (_, i) => (
+                <span
+                  key={i}
+                  className={`h-1.5 flex-1 rounded-full ${
+                    i < singLvl ? 'bg-amber-400' : 'bg-slate-800'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-4 flex items-center justify-between">
+            <span className="font-mono text-xs text-amber-200">
+              {!ascended
+                ? 'Requires 25/25 Core Breakthroughs'
+                : singMaxed
+                  ? 'MAX SINGULARITY'
+                  : `Cost: ${singCost} Artifacts`}
+            </span>
+            {ascended && !singMaxed && (
+              <button
+                type="button"
+                disabled={artifacts < singCost || busyId === 'precursor_singularity'}
+                onClick={() => unlock('precursor_singularity')}
+                className="rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500"
+              >
+                {busyId === 'precursor_singularity'
+                  ? 'Igniting...'
+                  : singLvl === 0
+                    ? 'Unlock Lv.1'
+                    : `Upgrade Lv.${singLvl + 1}`}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Artifact Overcharge & Transmutation Chamber (Endgame Artifact Sink) */}
+      <div
+        className={`rounded-2xl border p-5 backdrop-blur-sm ${
+          ascended
+            ? 'border-fuchsia-500/40 bg-gradient-to-br from-slate-900/90 via-fuchsia-950/25 to-slate-900/90'
+            : 'border-slate-800 bg-slate-950/60 opacity-75'
+        }`}
+      >
+        <div className="flex flex-col gap-4 md:flex-row md:items-center">
+          <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-fuchsia-400/40 bg-slate-950">
+            <img
+              src="/assets/objects/artifact_overdrive.webp"
+              alt="Artifact Overcharge Chamber"
+              className={`h-full w-full object-cover ${ascended ? '' : 'grayscale opacity-55'}`}
+            />
+            {!ascended && (
+              <span className="absolute inset-0 flex items-center justify-center bg-slate-950/45">
+                <Lock className="h-5 w-5 text-fuchsia-300" />
+              </span>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Zap className="h-4 w-4 text-fuchsia-300" />
+              <h3 className="text-sm font-bold text-white">Artifact Overcharge &amp; Transmutation Chamber</h3>
+              {overdriveActive && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-500/40">
+                  <Clock className="h-3 w-3" /> OVERDRIVE ACTIVE · {fmtDuration(overdriveLeftSec)}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              {ascended
+                ? 'Channel surplus Ancient Artifacts into a 24h Empire Overdrive (+25% Resource Production & Research Speed, stackable to 72h) or transmute them directly into Dark Matter, Solaris Alloy, and Flagship XP.'
+                : 'Unlocks upon achieving Precursor Ascension (25/25 Core Breakthroughs) so surplus Artifacts remain valuable forever.'}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button
+                type="button"
+                disabled={!ascended || artifacts < 2 || busyId === 'overdrive'}
+                onClick={activateOverdrive}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-fuchsia-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-fuchsia-500 disabled:bg-slate-800 disabled:text-slate-500"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                {busyId === 'overdrive'
+                  ? 'Charging...'
+                  : overdriveActive
+                    ? 'Extend +24h Overdrive (2 Artifacts)'
+                    : 'Activate 24h Overdrive (2 Artifacts)'}
+              </button>
+              <button
+                type="button"
+                disabled={!ascended || artifacts < 1 || busyId === 'transmute'}
+                onClick={transmuteArtifact}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-3.5 py-2 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/40 hover:bg-amber-500/30 disabled:bg-slate-800 disabled:text-slate-500 disabled:ring-slate-700"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {busyId === 'transmute'
+                  ? 'Transmuting...'
+                  : `Transmute 1 Artifact → +500 DM, +2.5K Solaris (${planet.name}), +150 Flagship XP`}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
