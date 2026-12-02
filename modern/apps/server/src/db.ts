@@ -364,6 +364,29 @@ export function initDatabase(): void {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
       FOREIGN KEY (bot_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS ai_overseers (
+      user_id INTEGER PRIMARY KEY,
+      granted INTEGER NOT NULL DEFAULT 0,
+      enabled INTEGER NOT NULL DEFAULT 0,
+      role TEXT NOT NULL DEFAULT 'general',
+      scope TEXT NOT NULL DEFAULT 'empire',
+      target_planet_id INTEGER,
+      auto_fleetsave INTEGER NOT NULL DEFAULT 1,
+      auto_defenses INTEGER NOT NULL DEFAULT 1,
+      auto_economy INTEGER NOT NULL DEFAULT 0,
+      last_action_at INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS overseer_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      role TEXT NOT NULL,
+      action_text TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   const existing = db.prepare('SELECT id FROM universe_settings WHERE id = 1').get();

@@ -198,10 +198,10 @@ Classic OGame assumes hundreds of concurrent human players. On a private `devbox
 
 ---
 
-## 9. Implementation Status & Changelog (Current: `v1.3.0`)
+## 9. Implementation Status & Changelog (Current: `v1.4.0`)
 
 > **Live Web App:** `http://192.168.1.234:5184` · **API Health:** `http://192.168.1.234:3004/api/health` · **Dashboard:** `http://192.168.1.234:5180`  
-> **Release Status:** **`v1.3.0` The Sovereign Expansion** — Daily Contracts & Streaks, Interactive Deep-Space Anomalies, Customizable Empire Flagship, 3 Galactic Megastructures, and AI Diplomacy & Trade Pacts running natively on DevBox 3.
+> **Release Status:** **`v1.4.0` AI Overseer & Away-Mode Guardian** — Admin-governed AI General / Consultant / Overseer delegation system running natively on DevBox 3.
 
 ### Completed Milestones
 - [x] **Core Foundation (`v0.1.0`):** Native TypeScript monorepo (`modern/packages/game-core`, `apps/server`, `apps/client`) running on `devbox3` via PM2 (`:5184` web, `:3004` API/WS), SQLite persistence, authentic OGameX formulas, 6-round combat engine, Monte Carlo simulator, 7 fleet missions, 6 seeded AI Bot Empires, and standard **About** modal (`Version`, `Build Date`, `A LIam's HomeLab App`).
@@ -263,3 +263,6 @@ Classic OGame assumes hundreds of concurrent human players. On a private `devbox
   - **Customizable Empire Flagship (`INS Sovereign`):** Renameable RPG-style flagship that gains XP, levels up, and slots up to 3 swappable tactical modules (with custom `.webp` art).
   - **Galactic Megastructures:** 3 multi-stage wonders (**Dyson Swarm**, **Hyper-Relay Spire**, **Aegis Orbital Citadel**) built with Metal, Crystal, Deuterium & Solaris Alloy (each with custom `.webp` art).
   - **AI Diplomacy & Trade Pacts:** Reputation & stance system (*Hostile / Neutral / Friendly / Trade Pact*) with AI empires featuring Diplomatic Gifts, Non-Aggression Trade Pacts, Daily Tributes, and Taunts.
+- [x] **`v1.4.0` Admin-Granted AI General / Consultant / Overseer (Away-Mode Guardian):**
+  - **Admin Control Panel:** Grant or revoke AI Overseer access per human commander, assign roles (**AI General**, **AI Consultant**, **AI Overseer**), toggle away-mode guard remotely, and trigger immediate Overseer cycles.
+  - **Autonomous Away-Mode Protection (10s tick):** Automatically executes **Emergency Fleet Saves** ahead of incoming attacks (`<60s`), starts **Space Dock Wreck Field** repairs, fortifies planetary defenses, prevents energy deficits and storage overflows, and logs every action in a live **Recent Overseer Actions** feed on **Overview**.

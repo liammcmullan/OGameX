@@ -563,6 +563,136 @@ export function OverviewView({
         </div>
       </div>
 
+      {/* AI Overseer (Away-Mode Guardian) — visible when Admin grants access */}
+      {state.overseer?.granted && (
+        <div
+          className={`rounded-2xl border p-4 text-xs backdrop-blur-sm transition ${
+            state.overseer.enabled
+              ? 'border-emerald-500/45 bg-emerald-950/20'
+              : 'border-slate-800 bg-slate-900/75'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck
+                  className={`h-4 w-4 ${state.overseer.enabled ? 'text-emerald-400' : 'text-slate-400'}`}
+                />
+                <span className="font-bold uppercase tracking-wider text-white">
+                  AI{' '}
+                  {state.overseer.role === 'general'
+                    ? 'General (Guardian)'
+                    : state.overseer.role === 'consultant'
+                      ? 'Consultant (Economy)'
+                      : 'Overseer (Full Autopilot)'}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                    state.overseer.enabled
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {state.overseer.enabled ? 'Guarding Active' : 'Standby'}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-400">
+                Away-mode guardian granted by Command Admin. Automatically protects your fleet &amp; colonies while you are offline.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={state.overseer.role}
+                onChange={async (e) => {
+                  try {
+                    await apiFetch('/api/overseer', {
+                      method: 'POST',
+                      body: { role: e.target.value },
+                    });
+                    pushToast('AI Overseer directive updated.', 'info');
+                    refreshState();
+                  } catch (err) {
+                    pushToast((err as Error).message, 'error');
+                  }
+                }}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="general">AI General (Fleet-Save + Defenses)</option>
+                <option value="consultant">AI Consultant (Fleet-Save + Economy)</option>
+                <option value="overseer">AI Overseer (Full Autopilot)</option>
+              </select>
+              <select
+                value={state.overseer.scope}
+                onChange={async (e) => {
+                  try {
+                    await apiFetch('/api/overseer', {
+                      method: 'POST',
+                      body: {
+                        scope: e.target.value,
+                        targetPlanetId: e.target.value === 'planet' ? planet.id : null,
+                      },
+                    });
+                    refreshState();
+                  } catch (err) {
+                    pushToast((err as Error).message, 'error');
+                  }
+                }}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="empire">Guard All Colonies</option>
+                <option value="planet">Guard {planet.name} Only</option>
+              </select>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const next = !state.overseer?.enabled;
+                    await apiFetch('/api/overseer', {
+                      method: 'POST',
+                      body: { enabled: next },
+                    });
+                    pushToast(
+                      next
+                        ? 'AI Overseer activated! Your colonies are now guarded.'
+                        : 'AI Overseer set to Standby (manual control restored).',
+                      next ? 'success' : 'info',
+                    );
+                    refreshState();
+                  } catch (err) {
+                    pushToast((err as Error).message, 'error');
+                  }
+                }}
+                className={`rounded-xl px-3.5 py-1.5 font-semibold transition ${
+                  state.overseer.enabled
+                    ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/40 hover:bg-rose-500/30'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                }`}
+              >
+                {state.overseer.enabled ? 'Disengage' : 'Activate Guard'}
+              </button>
+            </div>
+          </div>
+
+          {state.overseer.logs.length > 0 && (
+            <div className="mt-3 space-y-1 border-t border-slate-800/80 pt-2.5 text-[11px]">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Recent Overseer Actions
+              </div>
+              {state.overseer.logs.slice(0, 3).map((l) => (
+                <div key={l.id} className="flex items-center justify-between gap-2 text-slate-300">
+                  <span>
+                    <strong className="text-emerald-300">[{l.role}]</strong> {l.actionText}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                    {new Date(l.createdAt).toLocaleTimeString()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Space Dock Wreck Field Banner */}
       {planet.wreckField && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-4 text-xs">

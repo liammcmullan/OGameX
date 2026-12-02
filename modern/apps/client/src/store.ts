@@ -149,6 +149,19 @@ export interface GalacticEventData {
   expiresAt: number;
 }
 
+export interface OverseerConfigData {
+  granted: boolean;
+  enabled: boolean;
+  role: 'general' | 'consultant' | 'overseer';
+  scope: 'empire' | 'planet';
+  targetPlanetId: number | null;
+  autoFleetsave: boolean;
+  autoDefenses: boolean;
+  autoEconomy: boolean;
+  lastActionAt: number;
+  logs: { id: number; role: string; actionText: string; createdAt: number }[];
+}
+
 export interface GameStateData {
   serverTime: number;
   settings: UniverseSettings;
@@ -175,6 +188,7 @@ export interface GameStateData {
   fleets: FleetMissionData[];
   incomingFleets: IncomingFleetData[];
   activeEvents: GalacticEventData[];
+  overseer?: OverseerConfigData;
   unreadMessages: number;
 }
 

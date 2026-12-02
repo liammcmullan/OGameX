@@ -88,6 +88,14 @@ import {
   touchLoginStreak,
   updateFlagship,
 } from './sovereign.js';
+import {
+  getOverseerConfig,
+  listAllHumanOverseers,
+  runAiOverseerTick,
+  updateOverseerConfig,
+  type OverseerRole,
+  type OverseerScope,
+} from './overseer.js';
 
 initDatabase();
 recalculateHighscores();
@@ -173,7 +181,7 @@ fastify.get('/api/health', async () => {
   const fleetsCount = (db.prepare('SELECT COUNT(*) as c FROM fleet_missions').get() as { c: number }).c;
   return {
     ok: true,
-    version: '1.3.0',
+    version: '1.4.0',
     uptimeSeconds: Math.floor(process.uptime()),
     usersCount,
     planetsCount,
@@ -488,6 +496,7 @@ fastify.get('/api/state', async (req) => {
       arrivesAt: f.arrives_at,
     })),
     activeEvents,
+    overseer: getOverseerConfig(freshUser.id, freshUser.is_admin === 1),
     unreadMessages,
   };
 });
@@ -3093,6 +3102,67 @@ fastify.post('/api/sovereign/diplomacy/:botId', async (req, reply) => {
   }
 });
 
+// ===================== AI OVERSEER (ADMIN-GRANTED AWAY-MODE GUARDIAN) =====================
+fastify.get('/api/overseer', async (req) => {
+  const user = requireUser(req);
+  return getOverseerConfig(user.id, user.is_admin === 1);
+});
+
+fastify.post('/api/overseer', async (req, reply) => {
+  const user = requireUser(req);
+  const body = (req.body ?? {}) as {
+    enabled?: boolean;
+    role?: OverseerRole;
+    scope?: OverseerScope;
+    targetPlanetId?: number | null;
+    autoFleetsave?: boolean;
+    autoDefenses?: boolean;
+    autoEconomy?: boolean;
+  };
+  try {
+    const cfg = updateOverseerConfig(user.id, user.is_admin === 1, body, false);
+    notifyUser(user.id, 'state:update');
+    return { ok: true, overseer: cfg };
+  } catch (err) {
+    return reply.code(403).send({ error: (err as Error).message });
+  }
+});
+
+fastify.get('/api/admin/overseers', async (req, reply) => {
+  const user = requireUser(req);
+  if (user.is_admin !== 1) return reply.code(403).send({ error: 'Admin only.' });
+  return listAllHumanOverseers();
+});
+
+fastify.post('/api/admin/overseers/:userId', async (req, reply) => {
+  const admin = requireUser(req);
+  if (admin.is_admin !== 1) return reply.code(403).send({ error: 'Admin only.' });
+  const targetUserId = Number((req.params as { userId: string }).userId);
+  const targetUser = db
+    .prepare('SELECT id, is_admin, is_bot FROM users WHERE id = ?')
+    .get(targetUserId) as { id: number; is_admin: number; is_bot: number } | undefined;
+  if (!targetUser || targetUser.is_bot === 1) {
+    return reply.code(404).send({ error: 'Human commander not found.' });
+  }
+  const body = (req.body ?? {}) as {
+    granted?: boolean;
+    enabled?: boolean;
+    role?: OverseerRole;
+    scope?: OverseerScope;
+    targetPlanetId?: number | null;
+  };
+  const cfg = updateOverseerConfig(targetUser.id, targetUser.is_admin === 1, body, true);
+  notifyUser(targetUser.id, 'state:update');
+  return { ok: true, overseer: cfg };
+});
+
+fastify.post('/api/admin/overseer-tick', async (req, reply) => {
+  const admin = requireUser(req);
+  if (admin.is_admin !== 1) return reply.code(403).send({ error: 'Admin only.' });
+  const res = runAiOverseerTick(Date.now(), notifyUser);
+  return { ok: true, ...res };
+});
+
 // ===================== ONLINE PRESENCE & DIRECT MESSAGES =====================
 fastify.get('/api/presence', async (req) => {
   requireUser(req);
@@ -3165,6 +3235,14 @@ setInterval(() => {
     console.error('Tick error:', err);
   }
 }, 1000);
+
+setInterval(() => {
+  try {
+    runAiOverseerTick(Date.now(), notifyUser);
+  } catch (err) {
+    console.error('AI Overseer tick error:', err);
+  }
+}, 10000);
 
 setInterval(() => {
   try {

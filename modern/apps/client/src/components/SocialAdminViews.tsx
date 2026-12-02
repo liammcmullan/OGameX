@@ -467,6 +467,54 @@ export function AdminView({
   const [aiPersonality, setAiPersonality] = useState<'miner' | 'raider' | 'balanced'>('raider');
   const [aiTier, setAiTier] = useState<'starter' | 'midgame' | 'titan'>('midgame');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [overseers, setOverseers] = useState<
+    {
+      userId: number;
+      username: string;
+      isAdmin: boolean;
+      score: number;
+      granted: boolean;
+      enabled: boolean;
+      role: 'general' | 'consultant' | 'overseer';
+      scope: 'empire' | 'planet';
+    }[]
+  >([]);
+
+  async function loadOverseers() {
+    try {
+      const list = await apiFetch<typeof overseers>('/api/admin/overseers');
+      setOverseers(list);
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    loadOverseers();
+  }, []);
+
+  async function updatePlayerOverseer(
+    userId: number,
+    payload: {
+      granted?: boolean;
+      enabled?: boolean;
+      role?: 'general' | 'consultant' | 'overseer';
+    },
+  ) {
+    try {
+      await apiFetch(`/api/admin/overseers/${userId}`, { method: 'POST', body: payload });
+      pushToast('Updated commander AI Overseer settings.', 'success');
+      await Promise.all([loadOverseers(), refreshState()]);
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    }
+  }
+
+  async function runOverseerTickNow() {
+    const res = await apiFetch<{ actionsTaken: number }>('/api/admin/overseer-tick', { method: 'POST' });
+    pushToast(`AI Overseers executed ${res.actionsTaken} guardian actions.`, 'info');
+    refreshState();
+  }
 
   async function saveSettings(next: UniverseSettings) {
     setForm(next);
@@ -775,6 +823,119 @@ export function AdminView({
               </button>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Admin AI General / Consultant / Overseer Access Control */}
+      <div className="rounded-2xl border border-emerald-500/35 bg-slate-900/80 p-5 text-xs">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-emerald-300">
+              AI General / Consultant / Overseer — Away-Mode Access Control
+            </h3>
+            <p className="mt-0.5 text-slate-400">
+              Grant human commanders permission to delegate colony defense, auto fleet-saving, and economy upkeep to an AI guardian while away.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runOverseerTickNow}
+            className="rounded-xl bg-emerald-600/20 px-3 py-1.5 font-semibold text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-600/30"
+          >
+            Run AI Overseer Cycle Now
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-800 text-slate-400">
+              <tr>
+                <th className="py-2 pr-3">Commander</th>
+                <th className="py-2 pr-3">Access</th>
+                <th className="py-2 pr-3">Directive Role</th>
+                <th className="py-2 pr-3">Status</th>
+                <th className="py-2 text-right">Admin Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {overseers.map((ov) => (
+                <tr key={ov.userId}>
+                  <td className="py-2.5 pr-3 font-semibold text-white">
+                    {ov.username}{' '}
+                    {ov.isAdmin && (
+                      <span className="ml-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                        Admin
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2.5 pr-3">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                        ov.granted ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {ov.granted ? 'Granted' : 'Not Granted'}
+                    </span>
+                  </td>
+                  <td className="py-2.5 pr-3">
+                    <select
+                      value={ov.role}
+                      disabled={!ov.granted}
+                      onChange={(e) =>
+                        updatePlayerOverseer(ov.userId, {
+                          role: e.target.value as 'general' | 'consultant' | 'overseer',
+                        })
+                      }
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white disabled:opacity-40"
+                    >
+                      <option value="general">AI General (Guardian)</option>
+                      <option value="consultant">AI Consultant (Economy)</option>
+                      <option value="overseer">AI Overseer (Full)</option>
+                    </select>
+                  </td>
+                  <td className="py-2.5 pr-3">
+                    <span
+                      className={`text-[11px] font-medium ${
+                        ov.enabled ? 'text-emerald-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {ov.enabled ? 'Guarding Active' : 'Standby'}
+                    </span>
+                  </td>
+                  <td className="py-2.5 text-right">
+                    <div className="inline-flex gap-1.5">
+                      {!ov.isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => updatePlayerOverseer(ov.userId, { granted: !ov.granted })}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium ${
+                            ov.granted
+                              ? 'bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                              : 'bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30'
+                          }`}
+                        >
+                          {ov.granted ? 'Revoke' : 'Grant Access'}
+                        </button>
+                      )}
+                      {ov.granted && (
+                        <button
+                          type="button"
+                          onClick={() => updatePlayerOverseer(ov.userId, { enabled: !ov.enabled })}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                            ov.enabled
+                              ? 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                              : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                          }`}
+                        >
+                          {ov.enabled ? 'Set Standby' : 'Engage Guard'}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
